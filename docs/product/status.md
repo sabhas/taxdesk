@@ -3,12 +3,14 @@ title: Implementation status
 status: accepted
 version: 1.0
 owners: [product, engineering]
-last_reviewed: 2026-11-14
+last_reviewed: 2026-11-20
 ---
 
 # Implementation status
 
 **Current focus:** Sprint 1 implementation is complete. TD-001 to TD-005 are done, and TD-006 now provides the CI gates, staging delivery workflow, pull-request secret isolation, database/recovery posture checks, and operator alerting. Staging is deployed, migrated, green on `ci:db-posture` after its admin role was replaced with a least-privilege non-owner role, and serves a 15/15 staging smoke check; that check caught and the fix closed an environment-reporting defect in `/api/v1/app-info`. The staging posture evidence record, the first CI-driven staging deploy, and the branch-protection demonstration remain to be captured in Sprint Review.
+
+**Hosting change (proposed 2026-11-20):** TaxDesk will be sold as a product installed once per firm on a server, instead of running on Cloudflare. [ADR 0010](../adr/0010-self-hosted-distributable-deployment.md) and [ADR 0011](../adr/0011-per-install-backups.md) record the decisions, and TD-008–TD-014 in the Epic 0 PRD deliver them before Epic 8. Nothing is implemented yet. The Cloudflare staging stays as it is until TD-013 replaces it, so the staging gaps listed below for Epics 1–7 can be closed on the new vendor staging instead. Open decision for the Product Owner: accept a one-day recovery point or add WAL archiving.
 
 **Epic 1:** identity, MFA, and authorization (TD-101–TD-111) are implemented and pass every local gate. They await staging configuration, a staging demonstration, and Sprint Review before the epic is marked done.
 
@@ -32,7 +34,7 @@ Update this file when an epic or sprint starts, becomes blocked, or completes.
 
 | Epic | Name | Status | Sprint(s) | Blocked by | Notes |
 | --- | --- | --- | --- | --- | --- |
-| 0 | Foundation and platform validation | in_progress | 1 | — | TD-001–TD-006 implemented (OneDrive proof of concept passed; CI and staging delivery gates committed). Staging deployed, migrated, green on `ci:db-posture` (least-privilege non-owner role) and green on a 15/15 staging smoke check; that check caught the `/api/v1/app-info` environment defect, fixed in `7ba50d7`. The posture evidence secret is operator-attested and awaits confirmation by the first CI-driven deploy; the failing-check demonstration is still pending Sprint Review |
+| 0 | Foundation and platform validation | in_progress | 1 | — | TD-008–TD-014 (self-hosted distribution, ADR 0010/0011) added 2026-11-20, not started. TD-001–TD-006 implemented (OneDrive proof of concept passed; CI and staging delivery gates committed). Staging deployed, migrated, green on `ci:db-posture` (least-privilege non-owner role) and green on a 15/15 staging smoke check; that check caught the `/api/v1/app-info` environment defect, fixed in `7ba50d7`. The posture evidence secret is operator-attested and awaits confirmation by the first CI-driven deploy; the failing-check demonstration is still pending Sprint Review |
 | 1 | Identity, MFA, and authorization | in_progress | 2–3 | — | TD-101–TD-111 implemented and verified locally (unit, route, role-matrix, web, and PostgreSQL integration suites; migrations `0002`–`0004`; ADRs 0001–0002; username sign-in; QR MFA setup; recovery runbook). Staging needs `MFA_ENCRYPTION_KEY`, Turnstile keys, and the new migrations, then a staging demonstration and Sprint Review acceptance |
 | 2 | Client management | in_progress | 4 | — | TD-201–TD-206 implemented and verified locally (shared contracts, migration `0005`, API with role/assignment rules, duplicate blocking and audited overrides, `If-Match` edits with a refresh-and-review UI, search/filter/cursor paging, archive/restore, masked activity; unit, route, role-matrix, web/axe, and PostgreSQL suites; ADR 0004). Staging needs `CLIENT_DATA_ENCRYPTION_KEY`, `CLIENT_IDENTIFIER_INDEX_KEY`, and migration `0005`, then a staging demonstration and Sprint Review acceptance |
 | 3 | Tax-case workflow | in_progress | 5–6 | — | TD-301–TD-310 implemented and verified locally (shared contracts and workflow validator, migration `0006` with triggers for immutable published versions, case snapshots, append-only status history and transition-only status changes, `services.manage` permission and `any_permission` route policy, service/template/case APIs with `If-Match`, row-locked transitions and checklist gates, preparer/reviewer separation, duplicate-case policy, work queues whose counts share the list query, archive; unit, route, role-matrix, web/axe, jsdom lifecycle, and PostgreSQL suites; ADR 0005). Staging needs migration `0006`, then a staging demonstration and Sprint Review acceptance |
