@@ -1485,10 +1485,25 @@ describe('history, archive, and concurrency (TD-309, TD-310)', () => {
     expect(
       w.harness.state.caseStatusHistory.filter((e) => e.caseId === taxCase['id']),
     ).toHaveLength(2);
+    // Either move may win; the case ends in the winner's status.
+    const winner = moveA.status === 200 ? 'collecting_documents' : 'cancelled';
+    expect((await w.call(path, { as: 'manager' })).data['status'].key).toBe(winner);
 
-    const item = (taxCase['checklist'] as Record<string, any>[]).find((e) => e['reviewRequired'])!;
-    const base = `${path}/checklist/${item['id'] as string}`;
-    await w.call(`${base}/complete`, { as: 'consultant', method: 'POST', body: {}, ifMatch: 1 });
+    // The checklist race runs on a separate open case, because a winning
+    // "cancelled" move above locks the first case's checklist.
+    const reviewCase = await openCase(w, fixture, { taxYear: 2025 });
+    const reviewPath = `/api/v1/cases/${reviewCase['id'] as string}`;
+    const item = (reviewCase['checklist'] as Record<string, any>[]).find(
+      (e) => e['reviewRequired'],
+    )!;
+    const base = `${reviewPath}/checklist/${item['id'] as string}`;
+    const completed = await w.call(`${base}/complete`, {
+      as: 'consultant',
+      method: 'POST',
+      body: {},
+      ifMatch: 1,
+    });
+    expect(completed.status).toBe(200);
     const [verify, reject] = await Promise.all([
       w.call(`${base}/verify`, { as: 'consultant2', method: 'POST', body: {}, ifMatch: 2 }),
       w.call(`${base}/reject`, {
