@@ -153,7 +153,7 @@ ls training-data
             <li>Leave a few cases unassigned (for the Unassigned queue), and set one due date in the past (Overdue) and one within 7 days (Due soon).</li>
             <li>
               Build two client groups (the CSV import cannot link clients, so do this by hand). Pick
-              a business client as group head <strong>A</strong> and, for three other clients,
+              a company client as group head <strong>A</strong> and, for three other clients,
               <span class="ui">Edit</span> → <strong>Parent client</strong> = A →
               <span class="ui">Save changes</span>. Make A and two of those members ones that
               <code>t.consultant</code> manages, and leave the third member managed by someone else
@@ -164,6 +164,16 @@ ls training-data
               For group billing, as <code>t.billing</code> finalize an invoice for A and one for a
               member of A, record a part payment on one, and leave one draft. See the
               <a href="scenarios.html">TD-207 scenarios</a>.
+            </li>
+            <li>
+              Add AOP members by hand (the CSV import does not carry them). The sample import
+              includes some <code>aop</code> clients. Pick one as AOP <strong>P</strong> that
+              <code>t.consultant</code> manages, then <span class="ui">Edit</span> →
+              <strong>Members</strong> and add three individual clients with shares of 40, 40, and
+              10 (so the 90% warning shows). Make two of them clients <code>t.consultant</code>
+              manages and leave the third managed by someone else. Add one of the same people to
+              a second AOP <strong>Q</strong>. See the <a href="scenarios.html">TD-208
+              scenarios</a>.
             </li>
           </ol>
 

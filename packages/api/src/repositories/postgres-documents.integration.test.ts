@@ -179,7 +179,7 @@ describeWithDatabase('document storage repositories against PostgreSQL', () => {
         actor: owner,
         requestId: `doc-db-client-${ntn}`,
         request: {
-          type: 'business',
+          type: 'company',
           legalName: name,
           ntn,
           contacts: [],

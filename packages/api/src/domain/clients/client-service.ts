@@ -9,11 +9,13 @@ import {
   normalizeEmail,
   normalizeNtn,
   normalizePhone,
+  type AopMemberInput,
   type AuditMetadataValue,
   type Client,
   type ClientActivity,
   type ClientActivityAction,
   type ClientActivityList,
+  type ClientAopLink,
   type ClientAssignee,
   type ClientContact,
   type ClientContactInput,
@@ -34,6 +36,7 @@ import type {
 } from '../../crypto/identifier-protection.js';
 import { base64UrlToBytes, bytesToBase64Url } from '../../crypto/encoding.js';
 import {
+  AopMemberRuleError,
   ClientGroupRuleError,
   DuplicateClientIdentifierError,
   type Repositories,
@@ -50,6 +53,7 @@ import {
 } from './client-access.js';
 import {
   clientSortKey,
+  type AopMemberRecord,
   type ClientChanges,
   type ClientContactRecord,
   type ClientListCursor,
@@ -102,6 +106,60 @@ function toGroupRef(record: ClientRecord): ClientGroupRef {
   };
 }
 
+/** An AOP member list that breaks a membership rule (TD-208). */
+function aopMembersInvalid(message: string): AuthError {
+  return new AuthError(409, 'CLIENT_AOP_MEMBERS_INVALID', message, {
+    errors: [{ field: 'members', message }],
+  });
+}
+
+const AOP_MEMBER_RULE_MESSAGE =
+  'An AOP member must be an active individual client. Remove the highlighted member and save again.';
+
+function toAopLink(record: ClientRecord, shareBasisPoints: number | null): ClientAopLink {
+  return { ...toGroupRef(record), shareBasisPoints };
+}
+
+/** The member-list difference recorded by `client.aop_members_changed`. */
+interface AopMemberDiff {
+  readonly added: readonly AopMemberRecord[];
+  readonly removed: readonly AopMemberRecord[];
+  readonly reshared: readonly {
+    readonly before: AopMemberRecord;
+    readonly after: AopMemberRecord;
+  }[];
+}
+
+function diffAopMembers(
+  current: readonly AopMemberRecord[],
+  next: readonly AopMemberRecord[],
+): AopMemberDiff {
+  const currentById = new Map(current.map((member) => [member.memberClientId, member]));
+  const nextIds = new Set(next.map((member) => member.memberClientId));
+  const added: AopMemberRecord[] = [];
+  const reshared: { before: AopMemberRecord; after: AopMemberRecord }[] = [];
+  for (const member of next) {
+    const before = currentById.get(member.memberClientId);
+    if (before === undefined) {
+      added.push(member);
+    } else if (before.shareBasisPoints !== member.shareBasisPoints) {
+      reshared.push({ before, after: member });
+    }
+  }
+  return {
+    added,
+    removed: current.filter((member) => !nextIds.has(member.memberClientId)),
+    reshared,
+  };
+}
+
+/** The `client.aop_members_changed` metadata keys that name member client codes. */
+const AOP_MEMBER_CODE_KEYS = ['addedCodes', 'removedCodes', 'resharedCodes'] as const;
+
+function shareText(share: number | null): string {
+  return share === null ? '' : String(share);
+}
+
 function byDisplayName(left: ClientRecord, right: ClientRecord): number {
   const leftKey = clientSortKey(left.displayName);
   const rightKey = clientSortKey(right.displayName);
@@ -115,6 +173,9 @@ function mapWriteError(error: unknown): never {
   }
   if (error instanceof ClientGroupRuleError) {
     throw groupInvalid(GROUP_RULE_MESSAGE);
+  }
+  if (error instanceof AopMemberRuleError) {
+    throw aopMembersInvalid(AOP_MEMBER_RULE_MESSAGE);
   }
   throw error;
 }
@@ -336,6 +397,7 @@ export class ClientService {
     const members = (await this.repositories.clients.listMembers([record.id]))
       .filter((member) => canAccessClient(actor, member))
       .sort(byDisplayName);
+    const { aopMembers, aopMemberships } = await this.aopLinks(actor, record);
     return {
       id: record.id,
       clientCode: record.clientCode,
@@ -349,12 +411,133 @@ export class ClientService {
       assignedManager: await lookup(record.assignedManagerUserId),
       parentClient: parent !== null && canAccessClient(actor, parent) ? toGroupRef(parent) : null,
       groupMembers: members.map(toGroupRef),
+      aopMembers,
+      aopMemberships,
       state: record.deletedAt === null ? 'active' : 'archived',
       archivedAt: record.deletedAt,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       version: record.version,
     };
+  }
+
+  /**
+   * An AOP's members and an individual's AOPs (TD-208), visible clients only.
+   * A hidden client is left out rather than counted, as for groups.
+   */
+  private async aopLinks(
+    actor: Actor,
+    record: ClientRecord,
+  ): Promise<{ aopMembers: ClientAopLink[]; aopMemberships: ClientAopLink[] }> {
+    const links =
+      record.type === 'aop'
+        ? await this.repositories.clients.listAopMembers([record.id])
+        : record.type === 'individual'
+          ? await this.repositories.clients.listAopMemberships([record.id])
+          : [];
+    if (links.length === 0) {
+      return { aopMembers: [], aopMemberships: [] };
+    }
+    const otherId = (link: AopMemberRecord): string =>
+      record.type === 'aop' ? link.memberClientId : link.aopClientId;
+    const others = new Map(
+      (await this.repositories.clients.findByIds(links.map(otherId)))
+        .filter((other) => canAccessClient(actor, other))
+        .map((other) => [other.id, other]),
+    );
+    const visible = links
+      .flatMap((link) => {
+        const other = others.get(otherId(link));
+        return other === undefined ? [] : [{ other, share: link.shareBasisPoints }];
+      })
+      .sort((left, right) => byDisplayName(left.other, right.other))
+      .map(({ other, share }) => toAopLink(other, share));
+    return record.type === 'aop'
+      ? { aopMembers: visible, aopMemberships: [] }
+      : { aopMembers: [], aopMemberships: visible };
+  }
+
+  /**
+   * Checks a requested AOP member list (TD-208) before the write, and again on
+   * locked rows inside the unit of work. Members already on the list may stay
+   * when archived; a member being added must be an active individual. A
+   * member the actor cannot see is treated as missing.
+   */
+  private assertAopMembersAllowed(
+    actor: Actor,
+    aopId: string,
+    requested: readonly AopMemberInput[],
+    currentIds: ReadonlySet<string>,
+    records: readonly ClientRecord[],
+  ): void {
+    const byId = new Map(records.map((record) => [record.id, record]));
+    for (const member of requested) {
+      if (currentIds.has(member.clientId)) {
+        continue;
+      }
+      const record = byId.get(member.clientId);
+      if (record === undefined || !canAccessClient(actor, record) || record.id === aopId) {
+        throw aopMembersInvalid('Choose individual clients you can see as AOP members.');
+      }
+      if (record.type !== 'individual') {
+        throw aopMembersInvalid(
+          `${record.clientCode} is not an individual. Only individual clients can be AOP members.`,
+        );
+      }
+      if (record.deletedAt !== null) {
+        throw aopMembersInvalid(
+          `${record.clientCode} is archived. Restore it before adding it as an AOP member.`,
+        );
+      }
+    }
+  }
+
+  /** `client.aop_members_changed` records client codes and shares only. */
+  private async appendAopMembersChanged(
+    repositories: Repositories,
+    now: Date,
+    input: {
+      readonly actor: Actor;
+      readonly requestId: string;
+      readonly aop: ClientRecord;
+      readonly diff: AopMemberDiff;
+      readonly memberCount: number;
+    },
+  ): Promise<void> {
+    const codes = new Map(
+      (
+        await repositories.clients.findByIds([
+          ...input.diff.added.map((member) => member.memberClientId),
+          ...input.diff.removed.map((member) => member.memberClientId),
+          ...input.diff.reshared.map((change) => change.after.memberClientId),
+        ])
+      ).map((record) => [record.id, record.clientCode]),
+    );
+    const code = (member: AopMemberRecord): string => codes.get(member.memberClientId) ?? '';
+    await appendAuditEvent(repositories.audit, now, {
+      actorUserId: input.actor.userId,
+      action: AUDIT_ACTIONS.clientAopMembersChanged,
+      entityType: ENTITY_TYPE,
+      entityId: input.aop.id,
+      requestId: input.requestId,
+      metadata: {
+        clientCode: input.aop.clientCode,
+        memberCount: input.memberCount,
+        addedCodes: input.diff.added.map(code).join(','),
+        addedShares: input.diff.added.map((member) => shareText(member.shareBasisPoints)).join(','),
+        removedCodes: input.diff.removed.map(code).join(','),
+        removedShares: input.diff.removed
+          .map((member) => shareText(member.shareBasisPoints))
+          .join(','),
+        resharedCodes: input.diff.reshared.map((change) => code(change.after)).join(','),
+        previousShares: input.diff.reshared
+          .map((change) => shareText(change.before.shareBasisPoints))
+          .join(','),
+        shares: input.diff.reshared
+          .map((change) => shareText(change.after.shareBasisPoints))
+          .join(','),
+      },
+    });
   }
 
   async getClient(actor: Actor, clientId: string): Promise<Client> {
@@ -666,6 +849,42 @@ export class ClientService {
       );
     }
 
+    // An AOP's member list (TD-208): omitted keeps the stored list.
+    const requestedMembers =
+      request.type === 'aop' && request.members !== undefined ? request.members : null;
+    let currentMembers: AopMemberRecord[] = [];
+    let nextMembers: AopMemberRecord[] = [];
+    let memberDiff: AopMemberDiff = { added: [], removed: [], reshared: [] };
+    if (requestedMembers !== null) {
+      if (!canReadAllClients(actor)) {
+        throw forbidden(
+          'Only staff who can see every client can change an AOP’s members, so no member is removed unseen.',
+        );
+      }
+      currentMembers = await this.repositories.clients.listAopMembers([current.id]);
+      const currentById = new Map(currentMembers.map((member) => [member.memberClientId, member]));
+      this.assertAopMembersAllowed(
+        actor,
+        current.id,
+        requestedMembers,
+        new Set(currentById.keys()),
+        await this.repositories.clients.findByIds(
+          requestedMembers.map((member) => member.clientId),
+        ),
+      );
+      nextMembers = requestedMembers.map((member) => ({
+        aopClientId: current.id,
+        memberClientId: member.clientId,
+        shareBasisPoints: member.shareBasisPoints,
+        createdAt: currentById.get(member.clientId)?.createdAt ?? now.toISOString(),
+      }));
+      memberDiff = diffAopMembers(currentMembers, nextMembers);
+    }
+    const membersChanged =
+      memberDiff.added.length > 0 ||
+      memberDiff.removed.length > 0 ||
+      memberDiff.reshared.length > 0;
+
     const changed: ClientField[] = [];
     let cnic = current.cnic;
     if (request.type === 'individual' && request.cnic !== undefined) {
@@ -701,7 +920,7 @@ export class ClientService {
     const contactsChanged = !contactsEqual(currentContacts, nextContacts);
     if (contactsChanged) changed.push('contacts');
 
-    if (changed.length === 0 && !parentChanged) {
+    if (changed.length === 0 && !parentChanged && !membersChanged) {
       return await this.toClient(actor, current);
     }
     const ordered = CLIENT_FIELDS.filter((field) => changed.includes(field));
@@ -730,6 +949,22 @@ export class ClientService {
           parentChanged && parentClientId !== null
             ? await this.lockAndCheckParent(repositories, actor, current.id, parentClientId)
             : null;
+        if (membersChanged && memberDiff.added.length > 0) {
+          // Lock the members being added so a concurrent archive is seen here.
+          const locked = await repositories.clients.lockForGrouping(
+            memberDiff.added.map((member) => member.memberClientId),
+          );
+          this.assertAopMembersAllowed(
+            actor,
+            current.id,
+            memberDiff.added.map((member) => ({
+              clientId: member.memberClientId,
+              shareBasisPoints: member.shareBasisPoints,
+            })),
+            new Set(),
+            locked,
+          );
+        }
         const next = await repositories.clients.update({
           id: current.id,
           changes,
@@ -741,6 +976,16 @@ export class ClientService {
         }
         if (contactsChanged) {
           await repositories.clients.replaceContacts(current.id, nextContacts);
+        }
+        if (membersChanged) {
+          await repositories.clients.replaceAopMembers(current.id, nextMembers);
+          await this.appendAopMembersChanged(repositories, now, {
+            actor,
+            requestId: input.requestId,
+            aop: current,
+            diff: memberDiff,
+            memberCount: nextMembers.length,
+          });
         }
         if (ordered.length > 0) {
           const metadata: Record<string, AuditMetadataValue> = {
@@ -777,8 +1022,9 @@ export class ClientService {
   }
 
   /**
-   * Whether the actor may see a `client.group_changed` entry: only when every
-   * parent it names is visible to them. Grouping never widens access, so a
+   * Whether the actor may see a `client.group_changed` or
+   * `client.aop_members_changed` entry: only when every client it names is
+   * visible to them. Grouping never widens access, so a
    * link to a hidden client is left out of the activity rather than hinted at.
    */
   private groupChangeVisibility(
@@ -801,8 +1047,22 @@ export class ClientService {
       }
       return visibleByCode.get(code) === true;
     };
-    return async (metadata) =>
-      (await visible(metadata['previousParentCode'])) && (await visible(metadata['parentCode']));
+    return async (metadata) => {
+      const codes = [
+        metadata['previousParentCode'],
+        metadata['parentCode'],
+        ...AOP_MEMBER_CODE_KEYS.flatMap((key) => {
+          const value = metadata[key];
+          return typeof value === 'string' && value.length > 0 ? value.split(',') : [];
+        }),
+      ];
+      for (const code of codes) {
+        if (!(await visible(code))) {
+          return false;
+        }
+      }
+      return true;
+    };
   }
 
   /** `client.group_changed` records client codes only, never names or identifiers. */
@@ -901,7 +1161,8 @@ export class ClientService {
       }
       const metadata = event.metadata;
       if (
-        event.action === AUDIT_ACTIONS.clientGroupChanged &&
+        (event.action === AUDIT_ACTIONS.clientGroupChanged ||
+          event.action === AUDIT_ACTIONS.clientAopMembersChanged) &&
         !(await canSeeGroupChange(metadata))
       ) {
         continue;

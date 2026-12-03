@@ -2,12 +2,14 @@
 import type { DuplicateMatchReason } from '@taxdesk/shared';
 import {
   clientSortKey,
+  type AopMemberRecord,
   type ClientContactRecord,
   type ClientListFilter,
   type ClientRecord,
   type DuplicateCandidate,
 } from '../domain/clients/types.js';
 import {
+  AopMemberRuleError,
   ClientGroupRuleError,
   DuplicateClientIdentifierError,
   type ClientRepository,
@@ -17,10 +19,17 @@ export interface InMemoryClientState {
   clients: Map<string, ClientRecord>;
   clientContacts: Map<string, ClientContactRecord[]>;
   clientSequence: number;
+  /** AOP member lists by AOP client ID (TD-208). */
+  aopMembers: Map<string, AopMemberRecord[]>;
 }
 
 export function createInMemoryClientState(): InMemoryClientState {
-  return { clients: new Map(), clientContacts: new Map(), clientSequence: 0 };
+  return {
+    clients: new Map(),
+    clientContacts: new Map(),
+    clientSequence: 0,
+    aopMembers: new Map(),
+  };
 }
 
 function compareCursor(record: ClientRecord, sortKey: string, id: string): number {
@@ -261,6 +270,37 @@ export function createInMemoryClientRepository(state: InMemoryClientState): Clie
         clients: matching.slice(0, filter.limit).map((record) => ({ ...record })),
         hasMore: matching.length > filter.limit,
       };
+    },
+    listAopMembers: async (aopClientIds) =>
+      aopClientIds.flatMap((id) =>
+        (state.aopMembers.get(id) ?? []).map((member) => ({ ...member })),
+      ),
+    listAopMemberships: async (memberClientIds) =>
+      [...state.aopMembers.values()]
+        .flat()
+        .filter((member) => memberClientIds.includes(member.memberClientId))
+        .map((member) => ({ ...member })),
+    replaceAopMembers: async (aopClientId, members) => {
+      // Mirrors the primary key, the self check, and the type trigger of migration 0015.
+      const seen = new Set<string>();
+      for (const member of members) {
+        if (
+          member.aopClientId !== aopClientId ||
+          member.memberClientId === aopClientId ||
+          seen.has(member.memberClientId) ||
+          state.clients.get(aopClientId)?.type !== 'aop' ||
+          state.clients.get(member.memberClientId)?.type !== 'individual' ||
+          (member.shareBasisPoints !== null &&
+            (member.shareBasisPoints < 1 || member.shareBasisPoints > 10_000))
+        ) {
+          throw new AopMemberRuleError();
+        }
+        seen.add(member.memberClientId);
+      }
+      state.aopMembers.set(
+        aopClientId,
+        members.map((member) => ({ ...member })),
+      );
     },
     findDuplicateCandidates: async (query) => {
       const emails = new Set(query.emails);

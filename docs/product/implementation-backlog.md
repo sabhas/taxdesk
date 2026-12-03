@@ -43,6 +43,8 @@ TD-512 (firm logo on invoices and receipts, 3 points, Epic 5) and TD-513 (share 
 
 TD-311 (service categories and service-owned workflows, 5 points, Epic 3) was added on 2026-11-24. Each service gets a required category and a required workflow, and opening a case no longer asks for a workflow. It is unscheduled and assumes reset local and staging databases; see the Epic 3 PRD.
 
+TD-208 (client types and AOP membership, 5 points, Epic 2) was added on 2026-12-03. It replaces the `business` client type with AOP and Company and lets an AOP list its individual client members. It is unscheduled and assumes local and staging hold no clients; see the Epic 2 PRD and ADR 0014.
+
 ## Engineering build order
 
 Within every story, build in this order unless the PRD says otherwise:

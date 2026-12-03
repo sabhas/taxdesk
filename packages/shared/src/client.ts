@@ -9,7 +9,11 @@ import { UuidSchema, UuidV7Schema } from './id.js';
  * carry a masked form; the API never returns an unmasked identifier.
  */
 
-export const CLIENT_TYPES = ['individual', 'business'] as const;
+/**
+ * Client types (ADR 0014): an individual, an association of persons (AOP,
+ * such as a partnership firm), or a company.
+ */
+export const CLIENT_TYPES = ['individual', 'aop', 'company'] as const;
 export const ClientTypeSchema = z.enum(CLIENT_TYPES);
 export type ClientType = z.infer<typeof ClientTypeSchema>;
 
@@ -39,7 +43,63 @@ export const CLIENT_LIMITS = {
   overrideReasonMin: 10,
   overrideReasonMax: 500,
   searchMax: 100,
+  /** Linked individual members per AOP (TD-208). */
+  aopMembersMax: 50,
 } as const;
+
+// ---------------------------------------------------------------------------
+// AOP member shares (TD-208)
+// ---------------------------------------------------------------------------
+
+/** A profit share is stored in basis points: 10000 is 100%, 3333 is 33.33%. */
+export const AOP_SHARE_BASIS_POINTS_TOTAL = 10_000;
+
+export const AopShareBasisPointsSchema = z
+  .number()
+  .int('Use at most two decimal places.')
+  .min(1, 'Enter a share above 0%.')
+  .max(AOP_SHARE_BASIS_POINTS_TOTAL, 'Enter a share of at most 100%.');
+
+/**
+ * Parses a percentage typed by staff (`33.33`, `50`, `12.5%`) into basis
+ * points. Returns `null` when the text is not a percentage with at most two
+ * decimal places; range checks are left to `AopShareBasisPointsSchema`.
+ */
+export function parseSharePercent(value: string): number | null {
+  const match = /^(\d{1,3})(?:\.(\d{1,2}))?\s*%?$/u.exec(value.trim());
+  if (match === null) {
+    return null;
+  }
+  const whole = Number(match[1]);
+  const fraction = Number((match[2] ?? '').padEnd(2, '0'));
+  return whole * 100 + fraction;
+}
+
+/** Formats basis points as a percentage: 3333 → `33.33%`, 5000 → `50%`. */
+export function formatSharePercent(basisPoints: number): string {
+  const whole = Math.trunc(basisPoints / 100);
+  const fraction = basisPoints % 100;
+  return fraction === 0
+    ? `${String(whole)}%`
+    : `${String(whole)}.${String(fraction).padStart(2, '0').replace(/0$/u, '')}%`;
+}
+
+/**
+ * Whether entered shares need a warning: at least one share is entered and
+ * the shares do not total 100%. Shares are optional, so a list without any
+ * share never warns. The warning never blocks a save (ADR 0014).
+ */
+export function aopSharesNeedWarning(shares: readonly (number | null | undefined)[]): {
+  readonly warn: boolean;
+  readonly totalBasisPoints: number;
+} {
+  const entered = shares.filter((share): share is number => typeof share === 'number');
+  const totalBasisPoints = entered.reduce((sum, share) => sum + share, 0);
+  return {
+    warn: entered.length > 0 && totalBasisPoints !== AOP_SHARE_BASIS_POINTS_TOTAL,
+    totalBasisPoints,
+  };
+}
 
 // ---------------------------------------------------------------------------
 // Identifier normalization
@@ -284,7 +344,7 @@ const sharedCreateFields = {
 
 /**
  * Required fields by client type: an individual is identified by CNIC (NTN
- * optional); a business by NTN and never carries a CNIC.
+ * optional); an AOP or a company by NTN, and never carries a CNIC.
  */
 export const ClientCreateRequestSchema = z.discriminatedUnion('type', [
   z
@@ -297,7 +357,14 @@ export const ClientCreateRequestSchema = z.discriminatedUnion('type', [
     .strict(),
   z
     .object({
-      type: z.literal('business'),
+      type: z.literal('aop'),
+      ntn: NtnInputSchema,
+      ...sharedCreateFields,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('company'),
       ntn: NtnInputSchema,
       ...sharedCreateFields,
     })
@@ -319,11 +386,35 @@ const sharedUpdateFields = {
   parentClientId: UuidV7Schema.nullable().optional(),
 };
 
+/** One linked member of an AOP: an individual client and an optional profit share. */
+export const AopMemberInputSchema = z
+  .object({
+    clientId: UuidV7Schema,
+    shareBasisPoints: AopShareBasisPointsSchema.nullable(),
+  })
+  .strict();
+
+export type AopMemberInput = z.infer<typeof AopMemberInputSchema>;
+
+export const AopMembersInputSchema = z
+  .array(AopMemberInputSchema)
+  .max(
+    CLIENT_LIMITS.aopMembersMax,
+    `Link at most ${String(CLIENT_LIMITS.aopMembersMax)} members to one AOP.`,
+  )
+  .refine((members) => new Set(members.map((member) => member.clientId)).size === members.length, {
+    message: 'Each member can be listed only once.',
+  });
+
 /**
  * Full replacement of the editable fields, guarded by `If-Match`. The type
  * cannot change. Identifiers are write-only: omit one to keep the stored
  * value, send a new value to replace it, or (individual NTN only) send `null`
  * to remove it. The parent client link is kept when omitted.
+ *
+ * An AOP's `members` (TD-208) is the full member list: omit it to keep the
+ * stored list. Sending it needs `clients.read_all` as well as
+ * `clients.manage`, so a replacement never drops members the editor cannot see.
  */
 export const ClientUpdateRequestSchema = z.discriminatedUnion('type', [
   z
@@ -336,7 +427,15 @@ export const ClientUpdateRequestSchema = z.discriminatedUnion('type', [
     .strict(),
   z
     .object({
-      type: z.literal('business'),
+      type: z.literal('aop'),
+      ntn: NtnInputSchema.optional(),
+      members: AopMembersInputSchema.optional(),
+      ...sharedUpdateFields,
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('company'),
       ntn: NtnInputSchema.optional(),
       ...sharedUpdateFields,
     })
@@ -390,6 +489,17 @@ export const ClientGroupRefSchema = z
 
 export type ClientGroupRef = z.infer<typeof ClientGroupRefSchema>;
 
+/**
+ * One side of an AOP membership (TD-208): the member on an AOP, or the AOP on
+ * an individual, with the member's profit share. Only clients the signed-in
+ * user can see are ever named.
+ */
+export const ClientAopLinkSchema = ClientGroupRefSchema.extend({
+  shareBasisPoints: AopShareBasisPointsSchema.nullable(),
+}).strict();
+
+export type ClientAopLink = z.infer<typeof ClientAopLinkSchema>;
+
 export const ClientSchema = z
   .object({
     id: UuidV7Schema,
@@ -406,6 +516,10 @@ export const ClientSchema = z
     parentClient: ClientGroupRefSchema.nullable(),
     /** The group's members when this client is a group head; visible members only. */
     groupMembers: z.array(ClientGroupRefSchema),
+    /** An AOP's linked individual members (TD-208); visible members only. */
+    aopMembers: z.array(ClientAopLinkSchema),
+    /** The AOPs an individual is a member of (TD-208); visible AOPs only. */
+    aopMemberships: z.array(ClientAopLinkSchema),
     state: ClientStateSchema,
     archivedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
@@ -537,6 +651,7 @@ export const CLIENT_ACTIVITY_ACTIONS = [
   'client.restored',
   'client.duplicate_override',
   'client.group_changed',
+  'client.aop_members_changed',
 ] as const;
 export const ClientActivityActionSchema = z.enum(CLIENT_ACTIVITY_ACTIONS);
 export type ClientActivityAction = z.infer<typeof ClientActivityActionSchema>;

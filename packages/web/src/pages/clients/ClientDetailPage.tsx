@@ -33,6 +33,7 @@ import { DocumentsPanel } from '../documents/DocumentsPanel.js';
 import { CASE_READ_PERMISSIONS, ROUTE_PATHS, clientPath, editClientPath } from '../../routes.js';
 import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
+import { AopLinksCard } from './AopLinksCard.js';
 import {
   ACTIVITY_LABELS,
   CLIENT_FIELD_LABELS,
@@ -358,6 +359,8 @@ export function ClientDetailPage() {
               )}
             </CardContent>
           </Card>
+
+          <AopLinksCard client={client} seesEveryClient={can('clients.read_all')} />
 
           {client.groupMembers.length > 0 && (
             <Card>

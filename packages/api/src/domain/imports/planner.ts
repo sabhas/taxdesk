@@ -260,7 +260,7 @@ function validateClient(errors: RowErrors, cell: (name: string) => string): Clie
   let type: ClientType | null = null;
   if (typeText.length === 0) {
     errors.add('client_type', 'REQUIRED');
-  } else if (typeText === 'individual' || typeText === 'business') {
+  } else if (typeText === 'individual' || typeText === 'aop' || typeText === 'company') {
     type = typeText;
   } else {
     errors.add('client_type', 'INVALID_CHOICE');
@@ -274,7 +274,7 @@ function validateClient(errors: RowErrors, cell: (name: string) => string): Clie
   });
   let cnic: string | null = null;
   const cnicText = cell('cnic');
-  if (type === 'business' && cnicText.length > 0) {
+  if ((type === 'aop' || type === 'company') && cnicText.length > 0) {
     errors.add('cnic', 'NOT_ALLOWED');
   } else if (cnicText.length > 0) {
     cnic = normalizeCnic(cnicText);
@@ -287,7 +287,7 @@ function validateClient(errors: RowErrors, cell: (name: string) => string): Clie
   if (ntnText.length > 0) {
     ntn = normalizeNtn(ntnText);
     if (ntn === null) errors.add('ntn', 'INVALID_FORMAT');
-  } else if (type === 'business') {
+  } else if (type === 'aop' || type === 'company') {
     errors.add('ntn', 'REQUIRED');
   }
   const contactName = text(errors, cell('contact_name'), 'contact_name', {

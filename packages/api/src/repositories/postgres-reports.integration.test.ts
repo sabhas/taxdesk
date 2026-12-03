@@ -161,7 +161,7 @@ describeWithDatabase('report queries, audit search, and firm settings against Po
         actor: owner,
         requestId: 'rep-db-client',
         request: {
-          type: 'business',
+          type: 'company',
           legalName: 'Billing Client A',
           ntn: '1234567',
           contacts: [],

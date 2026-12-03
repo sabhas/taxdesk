@@ -39,7 +39,7 @@
             <li>The Hyperdrive ID is committed in <code>[env.staging]</code>.</li>
             <li>
               Still to configure before the Epic 1–7 features work there: the secrets listed under
-              <a href="#feature-config">step 6</a>, migrations <code>0002</code>–<code>0014</code>,
+              <a href="#feature-config">step 6</a>, migrations <code>0002</code>–<code>0015</code>,
               a Microsoft app registration, and the backup secrets and R2 bucket.
             </li>
           </ul>
@@ -87,6 +87,13 @@ DATABASE_URL="…same…" pnpm ci:db-posture</code></pre>
                 recreate the training workflow and
                 services (<a href="../testing/training-data.html">training data</a>). Never
                 do this against production.
+              </p>
+              <p>
+                <strong>Migration 0015 (TD-208) needs a database without business
+                clients.</strong> It stops with "Migration 0015 needs a database without business
+                clients" if any client still has the old <code>business</code> type. Staging held
+                no clients when TD-208 shipped, so it applies directly; if it stops, reset staging
+                the same way as for <code>0014</code>.
               </p>
             </li>
             <li>

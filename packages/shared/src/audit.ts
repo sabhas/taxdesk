@@ -71,6 +71,7 @@ export const AUDIT_ACTIONS = {
   clientRestored: 'client.restored',
   clientDuplicateOverride: 'client.duplicate_override',
   clientGroupChanged: 'client.group_changed',
+  clientAopMembersChanged: 'client.aop_members_changed',
   serviceTypeCreated: 'service_type.created',
   serviceTypeUpdated: 'service_type.updated',
   serviceTypeArchived: 'service_type.archived',

@@ -162,7 +162,7 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
         actor: owner,
         requestId: 'bill-db-client',
         request: {
-          type: 'business',
+          type: 'company',
           legalName: 'Billing Client A',
           ntn: '1234567',
           contacts: [],
@@ -487,7 +487,7 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
         actor: owner,
         requestId: rid(),
         request: {
-          type: 'business',
+          type: 'company',
           legalName: `Group Business ${String(groupSequence)}`,
           ntn: String(7_100_000 + groupSequence),
           contacts: [],
@@ -607,7 +607,7 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
         actor: owner,
         requestId: rid(),
         request: {
-          type: 'business',
+          type: 'company',
           legalName: `Combined Business ${String(sequence)}`,
           ntn: String(7_300_000 + sequence),
           contacts: [],
@@ -954,7 +954,7 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
         actor: owner,
         requestId: rid(),
         request: {
-          type: 'business',
+          type: 'company',
           legalName: 'Other Billing Client',
           ntn: '7654321',
           contacts: [],

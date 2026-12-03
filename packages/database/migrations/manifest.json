@@ -56,6 +56,10 @@
     {
       "name": "0014_service_categories.sql",
       "checksum": "bc71af4188f5da76d0613f5816a411bd3e4ced79248ca06611b3af9ffa992339"
+    },
+    {
+      "name": "0015_client_types_and_aop_members.sql",
+      "checksum": "396ef3d17f683775d9ecab89e3e6045e67a695ccdd41e6c41980b670a1dd0d4a"
     }
   ]
 }

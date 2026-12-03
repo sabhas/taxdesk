@@ -104,3 +104,40 @@ client**, and review the whole group together.
 1. Apply migration `0011` before deploying the API (`pnpm db:migrate`, run by
    the staging delivery workflow). No new secrets.
 2. Demonstrate the TD-207 UAT scenarios on staging with synthetic clients.
+
+## TD-208 client types and AOP membership
+
+The **Business** client type is replaced by **AOP (Association of Persons)**
+and **Company**, and an AOP can list the individual clients who are its
+members. See [ADR 0014](../../adr/0014-client-types-and-aop-membership.md).
+
+- The client type is Individual, AOP, or Company. An AOP and a company need
+  an NTN and never carry a CNIC. Lists and badges show "AOP"; the type
+  selectors spell it out. The client list filters by the three types.
+- An AOP's Edit form has a **Members** section (managers and administrators):
+  search for active individual clients, add them, and give each an optional
+  profit share. At most 50 members. Shares that do not add up to 100% warn
+  but still save.
+- One person can be a member of several AOPs, independently of client groups.
+- An AOP's page shows **Members** with shares; an individual's page shows the
+  **AOPs** they belong to. Both list only clients the user can see.
+- Archiving either side keeps the link. A company, another AOP, or an
+  archived person cannot be newly added (`409 CLIENT_AOP_MEMBERS_INVALID`).
+- Changing members writes `client.aop_members_changed` with client codes and
+  shares only.
+- The clients import template accepts `individual`, `aop`, and `company` and
+  rejects `business`. AOP members are not imported.
+
+### Data changes
+
+- Migration `0015_client_types_and_aop_members.sql` (forward-only): the new
+  `client_type` check, `clients_only_individual_has_cnic`, and the
+  `aop_members` table with its `aop_members_types` trigger. It stops if any
+  `business` client exists.
+
+### Operational actions
+
+1. Confirm the target database has no `business` clients (local and staging
+   held no clients), then apply migration `0015` before deploying the API
+   (`pnpm db:migrate`, run by the staging delivery workflow). No new secrets.
+2. Demonstrate the TD-208 UAT scenarios on staging with synthetic clients.

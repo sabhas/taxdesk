@@ -64,6 +64,8 @@ function client(overrides: Partial<Client> = {}): Client {
     assignedManager: { id: MANAGER_ID, displayName: 'Manager Person' },
     parentClient: null,
     groupMembers: [],
+    aopMembers: [],
+    aopMemberships: [],
     state: 'active',
     archivedAt: null,
     createdAt: NOW,
@@ -187,11 +189,16 @@ describe('client list (TD-204)', () => {
     fireEvent.change(screen.getByLabelText('Search'), { target: { value: 'traders' } });
     fireEvent.click(screen.getByRole('button', { name: 'Search' }));
     expect(await screen.findByText('No clients match these filters')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'business' } });
+    expect(
+      Array.from(screen.getByLabelText<HTMLSelectElement>('Type').options).map(
+        (option) => option.text,
+      ),
+    ).toEqual(['All types', 'Individual', 'AOP (Association of Persons)', 'Company']);
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'aop' } });
     await waitFor(() => {
       const last = recorded.filter((r) => r.url.startsWith('/api/v1/clients?')).at(-1);
       expect(last?.url).toContain('q=traders');
-      expect(last?.url).toContain('type=business');
+      expect(last?.url).toContain('type=aop');
       expect(last?.url).toContain('state=active');
     });
     fireEvent.click(screen.getByRole('button', { name: 'clear all filters' }));
@@ -255,11 +262,20 @@ describe('create client (TD-201, TD-202, TD-205)', () => {
     mockApi('manager', []);
     at('/clients/new');
     render(<App />);
-    fireEvent.change(await screen.findByLabelText('Client type'), {
-      target: { value: 'business' },
-    });
-    expect(screen.queryByLabelText('CNIC (required)')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('NTN (required)')).toBeInTheDocument();
+    const type = await screen.findByLabelText<HTMLSelectElement>('Client type');
+    expect(Array.from(type.options).map((option) => option.text)).toEqual([
+      'Individual',
+      'AOP (Association of Persons)',
+      'Company',
+    ]);
+    for (const value of ['aop', 'company']) {
+      fireEvent.change(type, { target: { value } });
+      expect(type.value).toBe(value);
+      expect(screen.queryByLabelText('CNIC (required)')).not.toBeInTheDocument();
+      expect(screen.getByLabelText('NTN (required)')).toBeInTheDocument();
+    }
+    fireEvent.change(type, { target: { value: 'individual' } });
+    expect(screen.getByLabelText('CNIC (required)')).toBeInTheDocument();
   });
 
   function fillIndividual(): void {
@@ -766,5 +782,207 @@ describe('client groups (TD-207)', () => {
     expect(
       within(parent).queryByRole('option', { name: 'Group Head Trading (CL-00010)' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('client types and AOP members (TD-208)', () => {
+  const AOP_ID = '0198a000-0000-7000-8000-0000000000c1';
+  const FIRST_ID = '0198a000-0000-7000-8000-0000000000c2';
+  const SECOND_ID = '0198a000-0000-7000-8000-0000000000c3';
+  const firstRef = {
+    id: FIRST_ID,
+    clientCode: 'CL-00021',
+    displayName: 'Partner One',
+    state: 'active' as const,
+  };
+  const aopRef = {
+    id: AOP_ID,
+    clientCode: 'CL-00020',
+    displayName: 'Synthetic Partners',
+    state: 'active' as const,
+  };
+  const aop = client({
+    id: AOP_ID,
+    clientCode: aopRef.clientCode,
+    type: 'aop',
+    legalName: aopRef.displayName,
+    displayName: aopRef.displayName,
+    cnicMasked: null,
+    ntnMasked: '•••4567-8',
+    aopMembers: [{ ...firstRef, shareBasisPoints: 6000 }],
+  });
+  const first = client({
+    id: FIRST_ID,
+    clientCode: firstRef.clientCode,
+    legalName: firstRef.displayName,
+    displayName: firstRef.displayName,
+    aopMemberships: [{ ...aopRef, state: 'archived', shareBasisPoints: 6000 }],
+  });
+  const second = client({
+    id: SECOND_ID,
+    clientCode: 'CL-00022',
+    legalName: 'Partner Two',
+    displayName: 'Partner Two',
+  });
+
+  it('shows an AOP’s members with shares and the share total warning', async () => {
+    mockApi('manager', [
+      (r) => {
+        if (r.url.includes('/activity')) return json({ events: [], nextCursor: null });
+        if (r.url === `/api/v1/clients/${AOP_ID}`) return json(aop);
+        return undefined;
+      },
+    ]);
+    at(`/clients/${AOP_ID}`);
+    const rendered = render(<App />);
+    const heading = await screen.findByRole('heading', { name: 'Members' });
+    expect(screen.getByText('AOP')).toBeInTheDocument();
+    const card = heading.closest<HTMLElement>('[data-slot="card"]')!;
+    expect(within(card).getByRole('link', { name: 'Partner One' })).toHaveAttribute(
+      'href',
+      `/clients/${FIRST_ID}`,
+    );
+    // The member's share and the recorded total.
+    expect(within(card).getAllByText('60%')).toHaveLength(2);
+    expect(within(card).getByText(/do not add up to 100%/u)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'AOPs' })).not.toBeInTheDocument();
+    const results = await axe(rendered.container);
+    expect(
+      results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
+    ).toEqual([]);
+  });
+
+  it('shows an individual’s AOPs read-only, with archived AOPs badged', async () => {
+    mockApi('read_only', [
+      (r) => {
+        if (r.url.includes('/activity')) return json({ events: [], nextCursor: null });
+        if (r.url === `/api/v1/clients/${FIRST_ID}`) return json(first);
+        return undefined;
+      },
+    ]);
+    at(`/clients/${FIRST_ID}`);
+    const rendered = render(<App />);
+    const heading = await screen.findByRole('heading', { name: 'AOPs' });
+    const card = heading.closest<HTMLElement>('[data-slot="card"]')!;
+    expect(within(card).getByRole('link', { name: 'Synthetic Partners' })).toHaveAttribute(
+      'href',
+      `/clients/${AOP_ID}`,
+    );
+    expect(within(card).getByText('Archived')).toBeInTheDocument();
+    expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+    const results = await axe(rendered.container);
+    expect(
+      results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
+    ).toEqual([]);
+  });
+
+  it('adds a member with a share, warns on the total, and sends the list only when it changes', async () => {
+    const recorded = mockApi('manager', [
+      (r) => {
+        if (r.url.startsWith('/api/v1/clients?') && r.url.includes('type=individual')) {
+          return json({ clients: [listItem(first), listItem(second)], nextCursor: null });
+        }
+        if (r.url.startsWith('/api/v1/clients?')) return json({ clients: [], nextCursor: null });
+        if (r.url === `/api/v1/clients/${AOP_ID}` && r.method === 'GET') return json(aop);
+        if (r.url === `/api/v1/clients/${AOP_ID}` && r.method === 'PATCH') {
+          return json({ ...aop, version: 2 });
+        }
+        if (r.url.includes('/activity')) return json({ events: [], nextCursor: null });
+        return undefined;
+      },
+    ]);
+    at(`/clients/${AOP_ID}/edit`);
+    const rendered = render(<App />);
+    expect(await screen.findByLabelText('Share (%) for Partner One')).toHaveValue('60');
+    // An unchanged member list is not sent.
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'Edited notes.' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Client saved.')).toBeInTheDocument();
+    expect(recorded.find((r) => r.method === 'PATCH')?.body).not.toHaveProperty('members');
+
+    at(`/clients/${AOP_ID}/edit`);
+    rendered.unmount();
+    const again = render(<App />);
+    await screen.findByLabelText('Share (%) for Partner One');
+    fireEvent.change(screen.getByLabelText('Find an individual client to add'), {
+      target: { value: 'partner' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(await screen.findByRole('button', { name: 'Added' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Add Partner Two' }));
+    const searchRequest = recorded.find((r) => r.url.includes('type=individual'));
+    expect(searchRequest?.url).toContain('state=active');
+
+    fireEvent.change(screen.getByLabelText('Share (%) for Partner Two'), {
+      target: { value: '12.345' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Share (%) for Partner Two')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+    });
+    expect(recorded.filter((r) => r.method === 'PATCH')).toHaveLength(1);
+
+    fireEvent.change(screen.getByLabelText('Share (%) for Partner Two'), {
+      target: { value: '30' },
+    });
+    expect(screen.getByText(/add up to 90%, not 100%/u)).toBeInTheDocument();
+    const results = await axe(again.container);
+    expect(
+      results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
+    ).toEqual([]);
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Client saved.')).toBeInTheDocument();
+    expect(recorded.filter((r) => r.method === 'PATCH')[1]?.body).toMatchObject({
+      type: 'aop',
+      members: [
+        { clientId: FIRST_ID, shareBasisPoints: 6000 },
+        { clientId: SECOND_ID, shareBasisPoints: 3000 },
+      ],
+    });
+  });
+
+  it('shows a member rule error from the server on the member list', async () => {
+    mockApi('manager', [
+      (r) => {
+        if (r.url.startsWith('/api/v1/clients?')) return json({ clients: [], nextCursor: null });
+        if (r.url === `/api/v1/clients/${AOP_ID}` && r.method === 'GET') return json(aop);
+        if (r.url === `/api/v1/clients/${AOP_ID}` && r.method === 'PATCH') {
+          return new Response(
+            JSON.stringify({
+              type: 'https://taxdesk.app/problems/client_aop_members_invalid',
+              title: 'Error',
+              status: 409,
+              code: 'CLIENT_AOP_MEMBERS_INVALID',
+              detail: 'CL-00021 is archived. Restore it before adding it as an AOP member.',
+              requestId: 'req-aop',
+              errors: [
+                {
+                  field: 'members',
+                  message: 'CL-00021 is archived. Restore it before adding it as an AOP member.',
+                },
+              ],
+            }),
+            { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
+          );
+        }
+        return undefined;
+      },
+    ]);
+    at(`/clients/${AOP_ID}/edit`);
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText('Share (%) for Partner One'), {
+      target: { value: '50' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => {
+      expect(screen.getByLabelText('Find an individual client to add')).toHaveAttribute(
+        'aria-invalid',
+        'true',
+      );
+    });
+    expect(screen.getAllByText(/Restore it before adding it/u).length).toBeGreaterThan(0);
   });
 });

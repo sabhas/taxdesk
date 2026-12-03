@@ -56,7 +56,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "How TaxDesk fits together",
   "url": "operators/architecture.html",
   "track": "Operators",
-  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web /api/* /health packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0014 packages/platform ops:* packages/test-utils packages/onedrive-spike taxdesk-api wrangler dev taxdesk-api-staging taxdesk-api-production taxdesk-web-staging staging taxdesk-web-production main packages/api/.dev.vars wrangler secret put --env staging wrangler secret put --env production 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
+  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web /api/* /health packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0015 packages/platform ops:* packages/test-utils packages/onedrive-spike taxdesk-api wrangler dev taxdesk-api-staging taxdesk-api-production taxdesk-web-staging staging taxdesk-web-production main packages/api/.dev.vars wrangler secret put --env staging wrangler secret put --env production 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
   "sections": [
    [
     "one-firm",
@@ -176,7 +176,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Local development setup",
   "url": "operators/local-setup.html",
   "track": "Operators",
-  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml development db:migrate auth:* ops:* DATABASE_URL CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 0014_service_categories 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets .wrangler/ _test pg_dump",
+  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml development db:migrate auth:* ops:* DATABASE_URL CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 0014_service_categories 0015_client_types_and_aop_members business aop company 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets .wrangler/ _test pg_dump",
   "sections": [
    [
     "prerequisites",
@@ -296,7 +296,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Staging environment",
   "url": "operators/staging.html",
   "track": "Operators",
-  "keywords": "Staging is a full copy of production that only ever holds synthetic data. You use it to demonstrate stories, to run UAT, and to rehearse migrations and restores. main deploy-staging.yml docs/guides/staging-deployment.md ci:db-posture [env.staging] 0002 0014 pnpm exec wrangler login pnpm exec wrangler whoami taxdesk_staging CREATEDB CREATEROLE [[env.staging.hyperdrive]] packages/api/wrangler.toml pnpm ci:config-posture permission denied for schema public public pnpm db:migrate pnpm auth:bootstrap pnpm ci:db-posture pnpm deploy:api:staging [env.staging.vars] TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID APP_PUBLIC_URL staging [env.preview] taxdesk-api-staging pnpm deploy:web:staging https://staging.taxdesk-web-staging.pages.dev DATABASE_URL=\"…staging…\" pnpm auth:bootstrap GET /health Cache-Control: no-store requestId pnpm exec wrangler tail taxdesk-api-staging /health",
+  "keywords": "Staging is a full copy of production that only ever holds synthetic data. You use it to demonstrate stories, to run UAT, and to rehearse migrations and restores. main deploy-staging.yml docs/guides/staging-deployment.md ci:db-posture [env.staging] 0002 0015 pnpm exec wrangler login pnpm exec wrangler whoami taxdesk_staging CREATEDB CREATEROLE [[env.staging.hyperdrive]] packages/api/wrangler.toml pnpm ci:config-posture permission denied for schema public 0014 public pnpm db:migrate pnpm auth:bootstrap pnpm ci:db-posture business pnpm deploy:api:staging [env.staging.vars] TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID APP_PUBLIC_URL staging [env.preview] taxdesk-api-staging pnpm deploy:web:staging https://staging.taxdesk-web-staging.pages.dev DATABASE_URL=\"…staging…\" pnpm auth:bootstrap GET /health Cache-Control: no-store requestId pnpm exec wrangler tail taxdesk-api-staging /health",
   "sections": [
    [
     "current-state",
@@ -535,7 +535,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Clients",
   "url": "staff/clients.html",
   "track": "Staff",
-  "keywords": "The client record is the anchor for cases, documents, and invoices. TaxDesk protects identifiers, stops duplicates, and never lets two people silently overwrite each other. CL-00001 0300… 92300… CL-00042 •••••-••••567-1",
+  "keywords": "The client record is the anchor for cases, documents, and invoices. TaxDesk protects identifiers, stops duplicates, and never lets two people silently overwrite each other. CL-00001 0300… 92300… CL-00042 •••••-••••567-1 33.33",
   "sections": [
    [
     "find",
@@ -560,6 +560,10 @@ window.TAXDESK_GUIDE_INDEX = [
    [
     "groups",
     "Client groups"
+   ],
+   [
+    "aop-members",
+    "AOP members"
    ],
    [
     "detail",
@@ -599,7 +603,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Data import",
   "url": "staff/data-import.html",
   "track": "Staff",
-  "keywords": "Bring existing clients, open cases, and opening balances in from spreadsheets. Nothing is written until a dry run is clean and you commit it. A dropped connection never imports anything twice. Full reference: docs/guides/data-import.md . docs/guides/data-import.md clients.v1 docs/templates/imports/clients-v1.csv cases.v1 docs/templates/imports/cases-v1.csv opening_balances.v1 docs/templates/imports/opening-balances-v1.csv external_ref YYYY-MM-DD IMPORT_FILE_INVALID 413 IMPORT_DUPLICATE_SOURCE IMPORT_NOT_COMMITTABLE IMPORT_SOURCE_MISMATCH IMPORT_STALE IMPORT_ALREADY_COMMITTED IDENTIFIER_CHANGED EXISTING_CASE docs/guides/migration-rehearsal.md",
+  "keywords": "Bring existing clients, open cases, and opening balances in from spreadsheets. Nothing is written until a dry run is clean and you commit it. A dropped connection never imports anything twice. Full reference: docs/guides/data-import.md . docs/guides/data-import.md clients.v1 docs/templates/imports/clients-v1.csv cases.v1 docs/templates/imports/cases-v1.csv opening_balances.v1 docs/templates/imports/opening-balances-v1.csv external_ref client_type individual aop company YYYY-MM-DD IMPORT_FILE_INVALID 413 IMPORT_DUPLICATE_SOURCE IMPORT_NOT_COMMITTABLE IMPORT_SOURCE_MISMATCH IMPORT_STALE IMPORT_ALREADY_COMMITTED IDENTIFIER_CHANGED EXISTING_CASE docs/guides/migration-rehearsal.md",
   "sections": [
    [
     "templates",
@@ -846,7 +850,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Build a training environment",
   "url": "testing/training-data.html",
   "track": "Testers",
-  "keywords": "Every class and every UAT run starts from the same known setup: one account per role, a published workflow, a service, and a few hundred synthetic clients. This takes about 45 minutes the first time. admin t.admin2 t.manager t.consultant t.reviewer t.billing t.readonly Asia/Karachi INV RCP 00000 example.test --with-exceptions training-data/ source-totals.json .exe .zip",
+  "keywords": "Every class and every UAT run starts from the same known setup: one account per role, a published workflow, a service, and a few hundred synthetic clients. This takes about 45 minutes the first time. admin t.admin2 t.manager t.consultant t.reviewer t.billing t.readonly Asia/Karachi INV RCP 00000 example.test --with-exceptions training-data/ source-totals.json aop .exe .zip",
   "sections": [
    [
     "environment",

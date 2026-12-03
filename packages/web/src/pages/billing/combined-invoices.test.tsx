@@ -91,7 +91,7 @@ function notFound(): Response {
 const head: Client = {
   id: HEAD_ID,
   clientCode: 'CL-00001',
-  type: 'business',
+  type: 'company',
   legalName: 'Group Head Holdings',
   displayName: 'Group Head Holdings',
   cnicMasked: null,
@@ -103,6 +103,8 @@ const head: Client = {
   groupMembers: [
     { id: MEMBER_ID, clientCode: 'CL-00002', displayName: 'Member One', state: 'active' },
   ],
+  aopMembers: [],
+  aopMemberships: [],
   state: 'active',
   archivedAt: null,
   createdAt: NOW,

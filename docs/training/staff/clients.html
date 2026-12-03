@@ -44,7 +44,8 @@
               <code>92300…</code>).
             </li>
             <li>
-              Filters: <strong>Type</strong> (Individual, Business), <strong>Manager</strong>
+              Filters: <strong>Type</strong> (Individual, AOP (Association of Persons), Company),
+              <strong>Manager</strong>
               (Any manager, Unassigned, or a person), <strong>Group</strong> (Any group, or a
               group head: shows the head and its members), <strong>Status</strong> (Active,
               Archived, Active and archived). Select <span class="ui">Search</span>.
@@ -67,7 +68,11 @@
               Choose the <strong>Client type</strong>. It cannot be changed later.
               <ul>
                 <li><strong>Individual:</strong> CNIC required (13 digits), NTN optional.</li>
-                <li><strong>Business:</strong> NTN required, no CNIC.</li>
+                <li>
+                  <strong>AOP (Association of Persons)</strong>, for example a partnership firm:
+                  NTN required, no CNIC. Lists and badges show it as <em>AOP</em>.
+                </li>
+                <li><strong>Company:</strong> NTN required, no CNIC.</li>
               </ul>
             </li>
             <li>
@@ -152,7 +157,7 @@
 
           <h2 id="groups">Client groups</h2>
           <p>
-            A group is a <strong>group head</strong> (a client, for example a business) and the
+            A group is a <strong>group head</strong> (a client, for example a company) and the
             clients linked to it, such as the owner's family or business partners. Link a client
             to its head with <strong>Parent client</strong> on the client's
             <span class="ui">New client</span> or <span class="ui">Edit</span> form, then
@@ -199,6 +204,73 @@
             </li>
           </ul>
 
+          <h2 id="aop-members">AOP members</h2>
+          <p>
+            An AOP lists the <strong>individual clients</strong> who are its members. One person
+            can be a member of several AOPs. AOP membership is separate from
+            <a href="#groups">client groups</a>: a person can be in an AOP and in a group at the
+            same time.
+          </p>
+          <ol class="steps">
+            <li>
+              Create the AOP first. Members are added from its <span class="ui">Edit</span> form,
+              not while creating it.
+            </li>
+            <li>
+              Open the AOP, select <span class="ui">Edit</span>, and find the
+              <strong>Members</strong> section.
+            </li>
+            <li>
+              In <strong>Find an individual client to add</strong>, type a name, client code, or
+              CNIC and select <span class="ui">Search</span>. Select
+              <span class="ui">Add <em>name</em></span> next to the person. Only active individual
+              clients are offered.
+            </li>
+            <li>
+              Optionally type each member's <strong>Share (%)</strong>, for example
+              <code>33.33</code>. Use at most two decimal places. Leave it blank if the share is not
+              known.
+            </li>
+            <li>
+              Use <span class="ui">Remove <em>name</em></span> to take a member off the list, then
+              select <span class="ui">Save changes</span>.
+            </li>
+          </ol>
+          <ul>
+            <li>
+              Only managers and administrators can change an AOP's members. An AOP has at most 50
+              members.
+            </li>
+            <li>
+              If the shares you entered do not add up to 100%, the form warns you, for example
+              <em>"The shares entered add up to 90%, not 100%."</em> You can still save: some
+              members may not be clients of the firm.
+            </li>
+            <li>
+              A company or another AOP cannot be a member. An archived person cannot be newly
+              added; restore them first. If the save is refused, the message under
+              <strong>Members</strong> says why, for example
+              <em>"CL-00021 is archived. Restore it before adding it as an AOP member."</em>
+            </li>
+            <li>
+              Archiving the AOP or a member keeps the link, shown with an
+              <em>Archived</em> badge. Restoring brings it back unchanged.
+            </li>
+            <li>
+              The AOP's page shows a <strong>Members</strong> card with each member's share and the
+              total. A person's page shows an <strong>AOPs</strong> card listing the AOPs they
+              belong to, with links. Change the list from the AOP, not from the person.
+            </li>
+            <li>
+              Membership never widens what you can see. Consultants see only the members and
+              AOPs they manage; others are not listed or counted.
+            </li>
+            <li>
+              The AOP's activity shows <em>Changed the AOP members</em>. The audit log keeps the
+              client codes and shares added, removed, or changed, never names.
+            </li>
+          </ul>
+
           <h2 id="detail">The client page</h2>
           <p>
             It shows the Summary, Contacts, and Notes, and also:
@@ -207,6 +279,10 @@
             <li>
               <strong>Part of</strong> (members) or <strong>Group members</strong> (group heads),
               see <a href="#groups">Client groups</a>
+            </li>
+            <li>
+              <strong>Members</strong> (AOPs) or <strong>AOPs</strong> (individuals), see
+              <a href="#aop-members">AOP members</a>
             </li>
             <li><strong>Cases</strong>, with <span class="ui">Open case</span> to start a new one for this client</li>
             <li><strong>Invoices</strong>, with <span class="ui">Create invoice</span> (Billing and Administrator)</li>

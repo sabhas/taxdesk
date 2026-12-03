@@ -105,21 +105,27 @@ export function generateSampleImport(options: SampleImportOptions): SampleImport
   for (let index = 1; index <= options.clients; index += 1) {
     const ref = `SYN-C-${String(index).padStart(6, '0')}`;
     const serial = String(index).padStart(7, '0');
-    const business = random() < 0.3;
-    const name = business
-      ? `${pick(random, LAST)} ${pick(random, TRADE)} ${String(index)} (Pvt.) Ltd.`
-      : `${pick(random, FIRST)} ${pick(random, LAST)} ${String(index)}`;
+    // About 70% individuals, 15% AOPs, and 15% companies (ADR 0014).
+    const draw = random();
+    const type = draw < 0.15 ? 'aop' : draw < 0.3 ? 'company' : 'individual';
+    const business = type !== 'individual';
+    const name =
+      type === 'company'
+        ? `${pick(random, LAST)} ${pick(random, TRADE)} ${String(index)} (Pvt.) Ltd.`
+        : type === 'aop'
+          ? `${pick(random, LAST)} & Partners ${pick(random, TRADE)} ${String(index)}`
+          : `${pick(random, FIRST)} ${pick(random, LAST)} ${String(index)}`;
     const email = random() < 0.7 ? `client${String(index)}@example.test` : '';
     const phone = email === '' ? `0300 ${serial}` : '';
     clientRows.push([
       ref,
-      business ? 'business' : 'individual',
+      type,
       name,
       '',
       business ? '' : `00000-${serial}-1`,
       business ? `0${serial.slice(1)}-1` : '',
       name,
-      business ? 'director' : 'self',
+      type === 'company' ? 'director' : type === 'aop' ? 'partner' : 'self',
       email,
       phone,
       '',

@@ -116,9 +116,9 @@ function individual(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function business(overrides: Record<string, unknown> = {}) {
+function company(overrides: Record<string, unknown> = {}) {
   return {
-    type: 'business',
+    type: 'company',
     legalName: 'Synthetic Traders (Pvt.) Ltd.',
     displayName: 'Synthetic Traders',
     ntn: NTN,
@@ -145,7 +145,7 @@ describe('TD-201 client schema and validation', () => {
     expect(result.text).not.toContain(CNIC);
     expect(result.text).not.toContain(CNIC_DIGITS);
 
-    const second = await create(w, business());
+    const second = await create(w, company());
     expect(second.data['clientCode']).toBe('CL-00002');
   });
 
@@ -165,10 +165,21 @@ describe('TD-201 client schema and validation', () => {
     expect(missingCnic.status).toBe(400);
     expect(JSON.stringify(missingCnic.data['errors'])).toContain('cnic');
 
-    const businessWithCnic = await create(w, business({ cnic: CNIC }));
-    expect(businessWithCnic.status).toBe(400);
+    const companyWithCnic = await create(w, company({ cnic: CNIC }));
+    expect(companyWithCnic.status).toBe(400);
 
-    const missingNtn = await create(w, { ...business(), ntn: undefined });
+    const aopWithCnic = await create(w, { ...company(), type: 'aop', cnic: CNIC });
+    expect(aopWithCnic.status).toBe(400);
+
+    const missingAopNtn = await create(w, { ...company(), type: 'aop', ntn: undefined });
+    expect(missingAopNtn.status).toBe(400);
+    expect(JSON.stringify(missingAopNtn.data['errors'])).toContain('ntn');
+
+    // The legacy `business` type was replaced by AOP and Company (TD-208).
+    const legacy = await create(w, { ...company(), type: 'business' });
+    expect(legacy.status).toBe(400);
+
+    const missingNtn = await create(w, { ...company(), ntn: undefined });
     expect(missingNtn.status).toBe(400);
     expect(JSON.stringify(missingNtn.data['errors'])).toContain('ntn');
   });
@@ -221,7 +232,7 @@ describe('TD-202 create and view clients', () => {
   it('limits consultants to clients assigned to them', async () => {
     const w = await world();
     const mine = await create(w, individual({ assignedManagerUserId: w.ids.consultant }));
-    const other = await create(w, business());
+    const other = await create(w, company());
 
     const list = await call(w.app, '/api/v1/clients', { cookie: w.cookies.consultant });
     const codes = (list.data['clients'] as { clientCode: string }[]).map((c) => c.clientCode);
@@ -352,7 +363,7 @@ describe('TD-203 update and concurrent edits', () => {
     await create(w, individual({ cnic: '42101-7654321-9', contacts: [], legalName: 'Other' }));
     const typeChange = await call(w.app, `/api/v1/clients/${id}`, {
       method: 'PATCH',
-      body: { ...business(), notes: '' },
+      body: { ...company(), notes: '' },
       cookie: w.cookies.manager,
       ifMatch: '"1"',
     });
@@ -399,7 +410,7 @@ describe('TD-203 update and concurrent edits', () => {
 describe('TD-204 search, filter, and pagination', () => {
   async function seedMany(w: World) {
     await create(w, individual({ assignedManagerUserId: w.ids.manager }));
-    await create(w, business());
+    await create(w, company());
     await create(
       w,
       individual({
@@ -442,7 +453,8 @@ describe('TD-204 search, filter, and pagination', () => {
   it('filters by type, manager, and archive state on the server', async () => {
     const w = await world();
     await seedMany(w);
-    expect(await search(w, 'type=business')).toEqual(['Synthetic Traders (Pvt.) Ltd.']);
+    expect(await search(w, 'type=company')).toEqual(['Synthetic Traders (Pvt.) Ltd.']);
+    expect(await search(w, 'type=aop')).toEqual([]);
     expect(await search(w, `manager=${w.ids.manager}`)).toEqual(['Test Individual One']);
     expect(await search(w, 'manager=unassigned')).toEqual([
       'Another Person',
@@ -457,7 +469,7 @@ describe('TD-204 search, filter, and pagination', () => {
     for (let index = 0; index < 5; index += 1) {
       await create(
         w,
-        business({
+        company({
           legalName: `Paged Business ${String(index)}`,
           displayName: undefined,
           ntn: `100000${String(index)}`,
@@ -514,7 +526,7 @@ describe('TD-205 duplicate detection', () => {
 
   it('blocks an exact NTN duplicate across client types', async () => {
     const w = await world();
-    await create(w, business());
+    await create(w, company());
     const result = await create(w, individual({ ntn: NTN, contacts: [], legalName: 'Owner' }));
     expect(result.data['code']).toBe('CLIENT_IDENTIFIER_EXISTS');
   });
@@ -645,7 +657,7 @@ describe('TD-206 archive and activity history', () => {
   it('hides archived clients from the default list and shows them on request', async () => {
     const w = await world();
     const created = await create(w, individual());
-    await create(w, business());
+    await create(w, company());
     await call(w.app, `/api/v1/clients/${String(created.data['id'])}/archive`, {
       method: 'POST',
       cookie: w.cookies.manager,

@@ -29,7 +29,7 @@ import { PageHeader } from '../../components/layout/PageHeader.js';
 import { ROUTE_PATHS, clientPath } from '../../routes.js';
 import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
-import { CLIENT_TYPE_LABELS, contactSummary } from './client-format.js';
+import { CLIENT_TYPE_LABELS, CLIENT_TYPE_OPTION_LABELS, contactSummary } from './client-format.js';
 import { GroupFilterField } from './GroupFilterField.js';
 
 const PAGE_SIZE = 25;
@@ -42,7 +42,7 @@ function readFilters(parameters: URLSearchParams): ClientListParameters {
   const q = parameters.get('q');
   return {
     ...(q === null || q.length === 0 ? {} : { q }),
-    ...(type === 'individual' || type === 'business' ? { type } : {}),
+    ...(type === 'individual' || type === 'aop' || type === 'company' ? { type } : {}),
     ...(manager === null || manager.length === 0 ? {} : { manager }),
     ...(group === null || group.length === 0 ? {} : { group }),
     state: state === 'archived' || state === 'all' ? state : 'active',
@@ -232,9 +232,9 @@ export function ClientsPage() {
             }}
           >
             <NativeSelectOption value="">All types</NativeSelectOption>
-            {(Object.keys(CLIENT_TYPE_LABELS) as ClientType[]).map((type) => (
+            {(Object.keys(CLIENT_TYPE_OPTION_LABELS) as ClientType[]).map((type) => (
               <NativeSelectOption key={type} value={type}>
-                {CLIENT_TYPE_LABELS[type]}
+                {CLIENT_TYPE_OPTION_LABELS[type]}
               </NativeSelectOption>
             ))}
           </NativeSelect>

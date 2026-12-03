@@ -49,7 +49,19 @@ import {
 import { PageHeader } from '../../components/layout/PageHeader.js';
 import { ROUTE_PATHS, clientPath } from '../../routes.js';
 import { toErrorNotice } from '../error-notice.js';
-import { CLIENT_TYPE_LABELS, DUPLICATE_REASON_LABELS, contactSummary } from './client-format.js';
+import { useSession } from '../../session/session-context.js';
+import {
+  AopMembersField,
+  memberShareBasisPoints,
+  memberShareText,
+  type MemberDraft,
+} from './AopMembersField.js';
+import {
+  CLIENT_TYPE_LABELS,
+  CLIENT_TYPE_OPTION_LABELS,
+  DUPLICATE_REASON_LABELS,
+  contactSummary,
+} from './client-format.js';
 
 interface ContactDraft {
   readonly key: string;
@@ -72,6 +84,8 @@ interface ClientDraft {
   assignedManagerUserId: string;
   /** Group head's client ID, or '' for none (TD-207). */
   parentClientId: string;
+  /** An AOP's members (TD-208); edited on the AOP's edit form only. */
+  members: MemberDraft[];
 }
 
 type FieldErrors = Readonly<Record<string, string>>;
@@ -101,6 +115,7 @@ function emptyDraft(): ClientDraft {
     notes: '',
     assignedManagerUserId: '',
     parentClientId: '',
+    members: [],
   };
 }
 
@@ -122,7 +137,23 @@ function draftFromClient(client: Client): ClientDraft {
     notes: client.notes,
     assignedManagerUserId: client.assignedManager?.id ?? '',
     parentClientId: client.parentClient?.id ?? '',
+    members: client.aopMembers.map((member) => ({
+      clientId: member.id,
+      displayName: member.displayName,
+      clientCode: member.clientCode,
+      state: member.state,
+      share: memberShareText(member.shareBasisPoints),
+    })),
   };
+}
+
+/** Member lists compare by client and share, ignoring order. */
+function memberFingerprint(members: readonly { clientId: string; share: number | null }[]): string {
+  return JSON.stringify(
+    [...members]
+      .map((member) => [member.clientId, member.share])
+      .sort((left, right) => String(left[0]).localeCompare(String(right[0]))),
+  );
 }
 
 function optional(value: string): string | undefined {
@@ -163,9 +194,27 @@ function requestBody(
   if (draft.type === 'individual') {
     if (mode === 'create' || optional(draft.cnic) !== undefined) body['cnic'] = draft.cnic;
   }
+  // An AOP's member list is sent only when it changes, so saving other fields
+  // never replaces it (the API keeps an omitted list). TD-208.
+  if (draft.type === 'aop' && mode === 'edit') {
+    const next = draft.members.map((member) => ({
+      clientId: member.clientId,
+      share: memberShareBasisPoints(member.share) ?? null,
+    }));
+    const saved = (original?.aopMembers ?? []).map((member) => ({
+      clientId: member.id,
+      share: member.shareBasisPoints,
+    }));
+    if (memberFingerprint(next) !== memberFingerprint(saved)) {
+      body['members'] = next.map((member) => ({
+        clientId: member.clientId,
+        shareBasisPoints: member.share,
+      }));
+    }
+  }
   if (draft.type === 'individual' && mode === 'edit' && draft.removeNtn) {
     body['ntn'] = null;
-  } else if (draft.type === 'business' && mode === 'create') {
+  } else if (draft.type !== 'individual' && mode === 'create') {
     body['ntn'] = draft.ntn;
   } else if (optional(draft.ntn) !== undefined) {
     body['ntn'] = draft.ntn;
@@ -303,6 +352,28 @@ function comparisonRows(
       latest: latest.parentClient?.displayName ?? 'None',
     },
   ];
+  if (latest.type === 'aop') {
+    const summary = (members: readonly { name: string; share: string }[]) =>
+      members.map((member) => `${member.name}${member.share}`).join('; ') || 'None';
+    rows.push({
+      label: 'Members',
+      mine: summary(
+        draft.members.map((member) => ({
+          name: member.displayName,
+          share: member.share.trim().length === 0 ? '' : ` (${member.share.trim()}%)`,
+        })),
+      ),
+      latest: summary(
+        latest.aopMembers.map((member) => ({
+          name: member.displayName,
+          share:
+            member.shareBasisPoints === null
+              ? ''
+              : ` (${memberShareText(member.shareBasisPoints)}%)`,
+        })),
+      ),
+    });
+  }
   if (latest.type === 'individual') {
     rows.push({
       label: 'CNIC',
@@ -392,6 +463,7 @@ function ParentClientField({
 export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
   const { clientId = '' } = useParams();
   const navigate = useNavigate();
+  const { can } = useSession();
   const [draft, setDraft] = useState<ClientDraft>(emptyDraft);
   const [original, setOriginal] = useState<Client | null>(null);
   const [version, setVersion] = useState<number | null>(null);
@@ -508,6 +580,9 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
       if (error.code === 'CLIENT_GROUP_INVALID') {
         showErrors({ parentClientId: error.message });
       }
+      if (error.code === 'CLIENT_AOP_MEMBERS_INVALID') {
+        showErrors({ members: error.message });
+      }
     }
     setNotice(toErrorNotice(error, 'Could not save the client'));
   }
@@ -515,6 +590,25 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
   async function submit(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
     setNotice(null);
+    const shareErrors = Object.fromEntries(
+      draft.type === 'aop' && mode === 'edit'
+        ? draft.members.flatMap((member, index) =>
+            memberShareBasisPoints(member.share) === undefined
+              ? [
+                  [
+                    `members.${String(index)}.shareBasisPoints`,
+                    'Enter a percentage with at most two decimal places, for example 33.33.',
+                  ],
+                ]
+              : [],
+          )
+        : [],
+    );
+    if (Object.keys(shareErrors).length > 0) {
+      showErrors(shareErrors);
+      setNotice({ title: 'Check the form', message: 'Some fields need attention.' });
+      return;
+    }
     const body = requestBody(draft, mode, original);
     const parsed =
       mode === 'create'
@@ -728,8 +822,11 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
                         change({ type: event.target.value as ClientType });
                       }}
                     >
-                      <NativeSelectOption value="individual">Individual</NativeSelectOption>
-                      <NativeSelectOption value="business">Business</NativeSelectOption>
+                      {(Object.keys(CLIENT_TYPE_OPTION_LABELS) as ClientType[]).map((type) => (
+                        <NativeSelectOption key={type} value={type}>
+                          {CLIENT_TYPE_OPTION_LABELS[type]}
+                        </NativeSelectOption>
+                      ))}
                     </NativeSelect>
                   )}
                 </FormField>
@@ -792,11 +889,11 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
               )}
               <FormField
                 path="ntn"
-                label={draft.type === 'business' && mode === 'create' ? 'NTN (required)' : 'NTN'}
+                label={draft.type !== 'individual' && mode === 'create' ? 'NTN (required)' : 'NTN'}
                 description={
                   mode === 'edit'
                     ? `Stored as ${original?.ntnMasked ?? 'not recorded'}. Leave blank to keep it.`
-                    : draft.type === 'business'
+                    : draft.type !== 'individual'
                       ? '7 digits with an optional check digit, for example 1234567-8.'
                       : 'Optional. 7 digits with an optional check digit, or a CNIC-based NTN.'
                 }
@@ -866,6 +963,27 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
             </FieldGroup>
           </CardContent>
         </Card>
+
+        {mode === 'edit' && draft.type === 'aop' && (
+          <Card>
+            <CardContent>
+              {can('clients.read_all') ? (
+                <AopMembersField
+                  members={draft.members}
+                  errors={errors}
+                  onChange={(members) => {
+                    change({ members });
+                  }}
+                />
+              ) : (
+                <InfoNotice>
+                  Only staff who can see every client can change an AOP’s members, so that no member
+                  is removed without being seen.
+                </InfoNotice>
+              )}
+            </CardContent>
+          </Card>
+        )}
 
         <Card>
           <CardContent>

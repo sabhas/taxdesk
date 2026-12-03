@@ -90,7 +90,7 @@ const CLIENTS_V1: ImportTemplateSpec = {
     {
       name: 'client_type',
       required: 'always',
-      format: 'individual | business',
+      format: 'individual | aop | company',
       description: 'Cannot change after import.',
       example: 'individual',
     },
@@ -112,14 +112,16 @@ const CLIENTS_V1: ImportTemplateSpec = {
       name: 'cnic',
       required: 'conditional',
       format: '13 digits, 12345-1234567-1 or 1234512345671',
-      description: 'Required for an individual; must be empty for a business. Stored encrypted.',
+      description:
+        'Required for an individual; must be empty for an AOP or a company. Stored encrypted.',
       example: '00000-0000001-1',
     },
     {
       name: 'ntn',
       required: 'conditional',
       format: '7 digits with optional check digit (1234567-8), or a 13-digit CNIC-based NTN',
-      description: 'Required for a business; optional for an individual. Stored encrypted.',
+      description:
+        'Required for an AOP or a company; optional for an individual. Stored encrypted.',
       example: '',
     },
     {
@@ -183,7 +185,7 @@ const CLIENTS_V1: ImportTemplateSpec = {
     ],
     [
       'LEGACY-C-0002',
-      'business',
+      'company',
       'Sample Trading Company (Pvt.) Ltd.',
       'Sample Trading',
       '',

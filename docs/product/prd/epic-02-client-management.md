@@ -3,7 +3,7 @@ title: "Epic 2: Client Management"
 status: in_progress
 version: 1.0
 owners: [product, engineering]
-last_reviewed: 2026-11-21
+last_reviewed: 2026-12-03
 related:
   - ../roadmap.md
   - ../../technical/data-model.md
@@ -14,7 +14,7 @@ related:
 
 ## Scope
 
-Deliver the protected client master record: individuals and businesses, contacts, assignment, search, duplicate handling, archive, and audit-safe activity.
+Deliver the protected client master record: individuals, AOPs (associations of persons), and companies, AOP membership, contacts, assignment, search, duplicate handling, archive, and audit-safe activity.
 
 **Out of scope:** tax cases, document uploads, client portal, fuzzy AI matching, and CSV import.
 
@@ -155,6 +155,65 @@ client column in the CSV import templates.
 - Remaining for done: migration `0011` in staging, a staging demonstration of
   the TD-207 UAT scenarios, a real-browser keyboard and accessibility pass, and
   Sprint Review acceptance (which also moves ADR 0010 from `proposed`).
+
+### TD-208 — Client types and AOP membership — 5 points
+
+**Added 2026-12-03; unscheduled.** The firm files for individuals, associations of
+persons (AOPs), and companies, and handles each differently, so a single
+"business" type is too coarse. The firm also needs to record which of its
+individual clients are members of which AOPs. One individual can belong to
+several AOPs. The local and staging databases hold no client data, so existing
+`business` clients do not need to be reclassified. Decisions are recorded in
+[ADR 0014](../../adr/0014-client-types-and-aop-membership.md).
+
+**User story:** As staff, I want to record whether a client is an individual,
+an AOP, or a company, and which individual clients are members of each AOP, so
+that client records match how the firm files for them.
+
+- [x] The client type is Individual, AOP, or Company. `business` is removed from the shared contract, the database, the CSV import template, and the web app. The migration refuses to run while any `business` client exists.
+- [x] An individual needs a CNIC, and an NTN is optional. An AOP and a company each need an NTN and never carry a CNIC. The shared contract and the API enforce this, and the database rejects a CNIC on any type other than individual. The type cannot change after creation.
+- [x] An AOP has a list of members. Each member is an individual client and may carry an optional profit share, which the UI shows as a percentage and the database stores in basis points. The same individual cannot be listed twice on one AOP. An AOP has no minimum number of members and at most 50. An individual may belong to any number of AOPs, independently of client groups. A database trigger is the backstop that only an AOP has members and only an individual is a member.
+- [x] The member list is edited from the AOP's edit form, as a full replacement inside the AOP's versioned (`If-Match`) update. Editing it needs `clients.manage` and `clients.read_all`. Only active individual clients can be newly added. When the entered shares do not total 100%, the form warns but still saves.
+- [x] Changing the member list writes one `client.aop_members_changed` audit event. It records the AOP's code and the added, removed, and re-shared member codes with their old and new shares, and nothing else.
+- [x] AOP detail shows a "Members" list with each member's share. Individual detail shows a read-only "AOPs" list with links to each AOP. Both lists show only clients the user can see and never count hidden ones. Archived clients stay listed with an "Archived" badge, and archiving or restoring either side keeps the link.
+- [x] The client list type filter and the type selector offer Individual, AOP (shown as "AOP (Association of Persons)" in the selector), and Company. The client import accepts `individual`, `aop`, and `company` and rejects `business`. The synthetic sample import produces all three types.
+- [x] Tests cover the shared contract (identifiers by type, member list rules), the migration (its `business` guard, the type and CNIC checks, the unique pair, and the trigger), the service and routes (permissions, `If-Match`, the archived-member rule, visibility for consultants, and the audit event), the import planner, and the web pages, which pass axe checks.
+- [x] The staff training guide, in-app help, and UAT scenarios describe the three client types and AOP members. The data model and import documentation are updated.
+
+**Later, not in this story:** importing AOP members by CSV, finding an AOP by a
+member's name, directors or shareholders for companies, membership history by
+tax year, and limiting services by client type. Client groups and combined
+invoices accept every type unchanged.
+
+**Implementation notes (2026-12-03, implemented and verified locally with `/verify-story`):**
+
+- Contracts: `CLIENT_TYPES` is `individual | aop | company`; `members` on the
+  AOP update request (omitted keeps the stored list; not accepted on create);
+  `aopMembers` and `aopMemberships` on `Client`; `parseSharePercent`,
+  `formatSharePercent`, and `aopSharesNeedWarning` shared with the web form.
+- Migration `0015_client_types_and_aop_members.sql`: the `business` guard, the
+  new type check, `clients_only_individual_has_cnic`, and `aop_members` with
+  the `aop_members_types` trigger.
+- Service: `ClientService.updateClient` checks the list before the write,
+  locks members being added inside the unit of work and re-checks them, and
+  writes `client.aop_members_changed`; `409 CLIENT_AOP_MEMBERS_INVALID`.
+- Web: `AopMembersField` (search, add, share, remove, total warning) on the
+  AOP's edit form and `AopLinksCard` ("Members" and "AOPs") on client detail.
+- Tests: `packages/api/src/routes/aop-members.test.ts`; the TD-208 block in
+  `packages/api/src/repositories/postgres.integration.test.ts` (migration
+  guard, type and CNIC checks, trigger, an add blocked by an uncommitted
+  archive, and two concurrent member edits); the TD-208 tests in
+  `imports.test.ts`, `ops.test.ts`, the shared `client.test.ts`, and the web
+  `clients.test.tsx` (with axe checks).
+- Known edge cases, not fixed: an AOP edit that changes its own parent client
+  and adds members can deadlock with a concurrent edit that makes one of
+  those members a group member of the AOP; PostgreSQL aborts one with a
+  generic error and no data is lost. The `addedCodes` audit value for 50
+  members exceeds the 500-character metadata limit once client codes reach
+  seven digits (`CL-1000000`).
+- Remaining for done: migration `0015` in staging, a staging demonstration of
+  the TD-208 UAT scenarios, a real-browser keyboard and accessibility pass,
+  and Sprint Review acceptance (which also moves ADR 0014 from `proposed`).
 
 ## Exit criteria
 

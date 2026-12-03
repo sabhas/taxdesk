@@ -2,11 +2,13 @@ import type { ClientType, DuplicateMatchReason } from '@taxdesk/shared';
 import type { SqlExecutor, SqlRow } from '@taxdesk/database';
 import type { ProtectedIdentifier } from '../crypto/identifier-protection.js';
 import type {
+  AopMemberRecord,
   ClientContactRecord,
   ClientRecord,
   DuplicateCandidate,
 } from '../domain/clients/types.js';
 import {
+  AopMemberRuleError,
   ClientGroupRuleError,
   DuplicateClientIdentifierError,
   type ClientRepository,
@@ -119,6 +121,22 @@ function mapContact(row: SqlRow): ClientContactRecord {
   };
 }
 
+function mapAopMember(row: SqlRow): AopMemberRecord {
+  return {
+    aopClientId: text(row, 'aop_client_id'),
+    memberClientId: text(row, 'member_client_id'),
+    shareBasisPoints: nullableInteger(row, 'share_basis_points'),
+    createdAt: iso(row['created_at']),
+  };
+}
+
+/** The type trigger, the self check, and the share range of migration 0015. */
+const AOP_MEMBER_CONSTRAINTS = new Set([
+  'aop_members_types',
+  'aop_members_not_self',
+  'aop_members_share_basis_points_check',
+]);
+
 const IDENTIFIER_CONSTRAINTS = new Set([
   'clients_cnic_blind_index_key',
   'clients_ntn_blind_index_key',
@@ -152,6 +170,12 @@ async function guardIdentifiers<T>(work: () => Promise<T>): Promise<T> {
     }
     if (violation?.code === '23514' && GROUP_CONSTRAINTS.has(violation.constraint)) {
       throw new ClientGroupRuleError();
+    }
+    if (
+      (violation?.code === '23514' && AOP_MEMBER_CONSTRAINTS.has(violation.constraint)) ||
+      (violation?.code === '23505' && violation.constraint === 'aop_members_pkey')
+    ) {
+      throw new AopMemberRuleError();
     }
     throw error;
   }
@@ -441,6 +465,42 @@ export function createPostgresClientRepository(executor: SqlExecutor): ClientRep
         clients: rows.slice(0, filter.limit).map(mapClient),
         hasMore: rows.length > filter.limit,
       };
+    },
+    listAopMembers: async (aopClientIds) => {
+      if (aopClientIds.length === 0) {
+        return [];
+      }
+      const rows = await executor.query(
+        `SELECT * FROM aop_members
+         WHERE aop_client_id = ANY ($1::uuid[])
+         ORDER BY aop_client_id, member_client_id`,
+        [aopClientIds],
+      );
+      return rows.map(mapAopMember);
+    },
+    listAopMemberships: async (memberClientIds) => {
+      if (memberClientIds.length === 0) {
+        return [];
+      }
+      const rows = await executor.query(
+        `SELECT * FROM aop_members
+         WHERE member_client_id = ANY ($1::uuid[])
+         ORDER BY member_client_id, aop_client_id`,
+        [memberClientIds],
+      );
+      return rows.map(mapAopMember);
+    },
+    replaceAopMembers: async (aopClientId, members) => {
+      await guardIdentifiers(async () => {
+        await executor.query('DELETE FROM aop_members WHERE aop_client_id = $1', [aopClientId]);
+        for (const member of members) {
+          await executor.query(
+            `INSERT INTO aop_members (aop_client_id, member_client_id, share_basis_points, created_at)
+             VALUES ($1, $2, $3, $4)`,
+            [member.aopClientId, member.memberClientId, member.shareBasisPoints, member.createdAt],
+          );
+        }
+      });
     },
     findDuplicateCandidates: async (query) => {
       const rows = await executor.query(

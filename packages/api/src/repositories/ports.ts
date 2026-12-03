@@ -13,6 +13,7 @@ import type {
   UserRecord,
 } from '../domain/auth/types.js';
 import type {
+  AopMemberRecord,
   ClientChanges,
   ClientContactRecord,
   ClientListFilter,
@@ -309,6 +310,27 @@ export interface ClientRepository {
   }): Promise<ClientRecord | null>;
   list(filter: ClientListFilter): Promise<ClientListPage>;
   findDuplicateCandidates(query: DuplicateCandidateQuery): Promise<DuplicateCandidate[]>;
+  /** Members of the given AOPs (TD-208), archived clients included. */
+  listAopMembers(aopClientIds: readonly string[]): Promise<AopMemberRecord[]>;
+  /** The AOP memberships of the given individuals (TD-208), archived AOPs included. */
+  listAopMemberships(memberClientIds: readonly string[]): Promise<AopMemberRecord[]>;
+  /**
+   * Replaces an AOP's whole member list. Raises `AopMemberRuleError` when the
+   * database rejects a link (a non-AOP owner or a non-individual member).
+   */
+  replaceAopMembers(aopClientId: string, members: readonly AopMemberRecord[]): Promise<void>;
+}
+
+/**
+ * Raised by a client repository when the database rejects an AOP member link:
+ * the owner is not an AOP, the member is not an individual, or the AOP lists
+ * itself (TD-208 backstop).
+ */
+export class AopMemberRuleError extends Error {
+  constructor() {
+    super('The AOP member link breaks the client type rule.');
+    this.name = 'AopMemberRuleError';
+  }
 }
 
 /**

@@ -30,3 +30,4 @@ When implementation begins, create separate ADRs for decisions that change cost,
 | [0011](0011-browsable-onedrive-folder-layout.md) | Browsable OneDrive folder layout | proposed |
 | [0012](0012-invoice-branding-and-sharing.md) | Firm logo on billing PDFs and sharing invoices from the device | proposed |
 | [0013](0013-service-categories-and-service-owned-workflows.md) | Service categories and service-owned workflows | proposed |
+| [0014](0014-client-types-and-aop-membership.md) | Client types and AOP membership | proposed |

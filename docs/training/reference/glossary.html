@@ -26,11 +26,12 @@
                 </tr>
               </thead>
               <tbody>
+                <tr><td id="g-aop">AOP</td><td>Association of Persons, for example a partnership firm. A client type that needs an NTN. An AOP lists the individual clients who are its members, each with an optional profit share.</td></tr>
                 <tr><td id="g-audit">Audit history</td><td>The permanent, append-only record of who did what and when. Administrators search it.</td></tr>
                 <tr><td id="g-blind-index">Blind index</td><td>A keyed fingerprint of a CNIC/NTN that lets TaxDesk find exact matches without storing the number in readable form</td></tr>
                 <tr><td id="g-case">Case (TC-…)</td><td>One client's work for one service and tax year</td></tr>
                 <tr><td id="g-checklist">Checklist item</td><td>A step or document a case needs. It can be required, and can need reviewer verification.</td></tr>
-                <tr><td id="g-client">Client (CL-…)</td><td>An individual or business the firm serves</td></tr>
+                <tr><td id="g-client">Client (CL-…)</td><td>An individual, AOP, or company the firm serves</td></tr>
                 <tr><td id="g-client-group">Client group</td><td>A group head (itself a client) and the clients linked to it through <strong>Parent client</strong>. One level deep; used to filter clients, cases, and invoices and to total a group's billing.</td></tr>
                 <tr><td id="g-combined-invoice">Combined invoice</td><td>One invoice addressed to a group head that bills work for the head and its members. Each line names the client it is for; the PDF shows a subtotal per client. Paid as a whole by the head.</td></tr>
                 <tr><td id="g-cnic">CNIC</td><td>Computerized National Identity Card number: 13 digits, required for individual clients. Always masked.</td></tr>
@@ -45,7 +46,7 @@
                 <tr><td id="g-lineage">Lineage CSV</td><td>Import export mapping each source row to the TaxDesk record it created or updated</td></tr>
                 <tr><td id="g-mfa">MFA / TOTP</td><td>Multi-factor authentication with time-based six-digit codes from an authenticator app</td></tr>
                 <tr><td id="g-minor-units">Minor units</td><td>Money stored as whole paisa (PKR × 100) to avoid rounding errors</td></tr>
-                <tr><td id="g-ntn">NTN</td><td>National Tax Number: required for business clients, optional for individuals. Always masked.</td></tr>
+                <tr><td id="g-ntn">NTN</td><td>National Tax Number: required for AOP and company clients, optional for individuals. Always masked.</td></tr>
                 <tr><td id="g-operator">Operator</td><td>A person with deployment access (Cloudflare, database, GitHub). Not an app role.</td></tr>
                 <tr><td id="g-pitr">PITR</td><td>Point-in-time recovery: the database provider's ability to restore to any moment</td></tr>
                 <tr><td id="g-preparer">Preparer</td><td>The case's primary consultant, who completes checklist items</td></tr>

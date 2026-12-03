@@ -75,10 +75,13 @@ See [ADR 0004](../adr/0004-client-identifier-protection-and-visibility.md).
 
 - `client_code` (`CL-00001`) is drawn from `client_code_seq` server-side and is
   never reused, even after a rolled-back create.
-- `client_type` is `individual` (CNIC required, NTN optional) or `business`
-  (NTN required, never a CNIC). Required fields by type are enforced by the
-  shared Zod contract and the API; the database enforces that a business has
-  no CNIC. The type cannot change after creation.
+- `client_type` is `individual` (CNIC required, NTN optional), `aop`
+  (association of persons), or `company`; an AOP and a company need an NTN and
+  never carry a CNIC. Migration `0015` replaced the original `business` type
+  (see [Client types and AOP members](#client-types-and-aop-members-td-208)).
+  Required fields by type are enforced by the shared Zod contract and the API;
+  the database enforces that only an individual has a CNIC. The type cannot
+  change after creation.
 - Each identifier is a triple of `*_ciphertext`, `*_blind_index`, and
   `*_masked` that is all-null or all-set (check constraints). Partial unique
   indexes on the blind indexes block exact duplicates deployment-wide,
@@ -94,7 +97,8 @@ See [ADR 0004](../adr/0004-client-identifier-protection-and-visibility.md).
   replaces the client's contact set inside the client's versioned update.
 - Client edits use `version` with `If-Match`; a stale version returns `412`.
 - Client audit events (`client.created`, `client.updated`, `client.archived`,
-  `client.restored`, `client.duplicate_override`) record changed field names,
+  `client.restored`, `client.duplicate_override`, and later
+  `client.group_changed` and `client.aop_members_changed`) record changed field names,
   masked identifiers, and override reasons only, never field values, notes,
   or contact details.
 
@@ -128,6 +132,47 @@ group table and no group name: a group is named after its head.
   client it names.
 - Existing clients have no parent; no backfill is needed. Combined group
   invoices (TD-511) come in migration `0012` (below).
+
+### Client types and AOP members (TD-208)
+
+Migration `0015_client_types_and_aop_members.sql` replaces the `business`
+client type with `aop` and `company` and adds `aop_members`. See
+[ADR 0014](../adr/0014-client-types-and-aop-membership.md).
+
+- The migration stops (`check_violation`) while any `business` client exists.
+  It needs a database without clients of that type; local and staging held no
+  clients when it shipped, so nothing is reclassified.
+- `clients_client_type_check` allows `individual`, `aop`, and `company`.
+  `clients_only_individual_has_cnic` replaces `clients_business_has_no_cnic`.
+- `aop_members` has `aop_client_id`, `member_client_id`, an optional
+  `share_basis_points` (1–10000, so 3333 is 33.33%), and `created_at`. The
+  primary key is the pair, so a person is listed once per AOP;
+  `aop_members_not_self` rejects an AOP listing itself; the index
+  `aop_members_member_idx` serves an individual's AOP list. Rows are replaced,
+  not versioned: the AOP's `version` guards the list.
+- The trigger `aop_members_types` requires the AOP side to be an `aop` and the
+  member side an `individual` (`23514`). A client's type never changes, so the
+  check cannot go stale.
+- Membership is independent of client groups: an individual may belong to any
+  number of AOPs and also have a `parent_client_id`.
+- The API owns the remaining rules. The list is a field of the AOP's
+  `If-Match` update (`members`, omitted to keep the stored list) and needs
+  `clients.manage` and `clients.read_all`, so a full replacement never drops a
+  member the editor cannot see. At most 50 members. A member being added must
+  be an active individual the editor can see; its row is locked inside the
+  unit of work so a concurrent archive is seen. A violation returns
+  `409 CLIENT_AOP_MEMBERS_INVALID` with a field error on `members`. Members
+  already on the list may stay when archived.
+- Shares that do not total 10000 produce a warning in the web form, never an
+  error.
+- Archiving either side keeps the link. Responses carry `aopMembers` (on an
+  AOP) and `aopMemberships` (on an individual), with visible clients only and
+  no count of hidden ones.
+- `client.aop_members_changed` records `clientCode`, `memberCount`, and
+  comma-separated `addedCodes`/`addedShares`, `removedCodes`/`removedShares`,
+  and `resharedCodes`/`previousShares`/`shares`; no names or identifiers. A
+  members-only edit writes no `client.updated` event. Client activity shows
+  the event only to users who can see every client it names.
 
 ### Combined group invoices (TD-511)
 

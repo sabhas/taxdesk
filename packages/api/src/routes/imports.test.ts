@@ -277,7 +277,7 @@ describe('dry run (TD-702)', () => {
     const content = csv('clients.v1', [
       clientRow('A-1', 'Synthetic Alpha', 1, { email: 'alpha@example.test' }),
       clientRow('A-2', 'Synthetic Beta', 2),
-      clientRow('B-1', 'Synthetic Gamma Traders', 0, { type: 'business', ntn: '0000003-1' }),
+      clientRow('B-1', 'Synthetic Gamma Traders', 0, { type: 'company', ntn: '0000003-1' }),
     ]);
     const result = await dryRun(w, 'clients.v1', content, 'clients.csv');
     expect(result.status).toBe(201);
@@ -305,8 +305,8 @@ describe('dry run (TD-702)', () => {
       clientRow('A-1', 'Synthetic Alpha', 1, { email: 'not-an-email' }),
       ['A-2', 'individual', 'Synthetic Beta', '', '', '', '', '', '', '', '', ''],
       clientRow('A-1', 'Synthetic Gamma', 1),
-      ['A-4', 'business', 'Synthetic Delta', '', '00000-0000009-1', '', '', '', '', '', '', ''],
-      ['A-5', 'robot', 'Synthetic Eps', '', '', '', '', '', '', '', '', ''],
+      ['A-4', 'aop', 'Synthetic Delta', '', '00000-0000009-1', '', '', '', '', '', '', ''],
+      ['A-5', 'business', 'Synthetic Eps', '', '', '', '', '', '', '', '', ''],
       [
         'bad ref!',
         'individual',
@@ -340,6 +340,7 @@ describe('dry run (TD-702)', () => {
       expect.arrayContaining(['external_ref:DUPLICATE_IN_FILE', 'cnic:DUPLICATE_IN_FILE']),
     );
     expect(codes(5)).toEqual(expect.arrayContaining(['cnic:NOT_ALLOWED', 'ntn:REQUIRED']));
+    // `business` was replaced by `aop` and `company` (TD-208).
     expect(codes(6)).toContain('client_type:INVALID_CHOICE');
     expect(codes(7)).toContain('external_ref:INVALID_FORMAT');
     expect(codes(8)).toContain('row:WRONG_COLUMN_COUNT');
@@ -347,7 +348,7 @@ describe('dry run (TD-702)', () => {
     expect(serialized).not.toContain('not-an-email');
     expect(serialized).not.toContain('0000009');
     expect(serialized).not.toContain('Synthetic');
-    expect(serialized).not.toContain('robot');
+    expect(serialized).not.toContain('business');
 
     const blocked = await commit(w, result.data, content);
     expect(blocked.status).toBe(409);
@@ -448,7 +449,7 @@ describe('commit (TD-703)', () => {
         email: 'alpha@example.test',
         manager: 'imp-manager',
       }),
-      clientRow('B-1', 'Synthetic Beta Traders', 0, { type: 'business', ntn: '0000003-1' }),
+      clientRow('B-1', 'Synthetic Beta Traders', 0, { type: 'company', ntn: '0000003-1' }),
     ]);
     const batch = (await dryRun(w, 'clients.v1', content)).data;
     const commitKey = key();
@@ -491,6 +492,40 @@ describe('commit (TD-703)', () => {
     expect(again.status).toBe(409);
     expect(again.data['code']).toBe('IMPORT_ALREADY_COMMITTED');
     expect(w.harness.state.clients.size).toBe(2);
+  });
+
+  it('imports individual, AOP, and company clients with the right identifiers (TD-208)', async () => {
+    const w = await world();
+    const content = csv('clients.v1', [
+      clientRow('T-1', 'Synthetic Person', 21),
+      clientRow('T-2', 'Synthetic Partners', 0, { type: 'aop', ntn: '0000021-1' }),
+      clientRow('T-3', 'Synthetic Company', 0, { type: 'company', ntn: '0000022-1' }),
+      clientRow('T-4', 'Synthetic Unnumbered Partners', 0, { type: 'aop' }),
+    ]);
+    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const errors = await rows(w, batch['id'], '?action=error');
+    expect(errors.map((row) => row['rowNumber'])).toEqual([5]);
+    expect(errors[0]?.['errors']).toEqual(
+      expect.arrayContaining([expect.objectContaining({ column: 'ntn', code: 'REQUIRED' })]),
+    );
+
+    const valid = csv('clients.v1', [
+      clientRow('T-1', 'Synthetic Person', 21),
+      clientRow('T-2', 'Synthetic Partners', 0, { type: 'aop', ntn: '0000021-1' }),
+      clientRow('T-3', 'Synthetic Company', 0, { type: 'company', ntn: '0000022-1' }),
+    ]);
+    const ready = (await dryRun(w, 'clients.v1', valid)).data;
+    expect(ready['canCommit']).toBe(true);
+    const result = await commit(w, ready, valid, key());
+    expect(result.status).toBe(200);
+    const byName = new Map(
+      [...w.harness.state.clients.values()].map((client) => [client.legalName, client]),
+    );
+    expect(byName.get('Synthetic Person')?.type).toBe('individual');
+    expect(byName.get('Synthetic Partners')?.type).toBe('aop');
+    expect(byName.get('Synthetic Partners')?.cnic).toBeNull();
+    expect(byName.get('Synthetic Partners')?.ntn).not.toBeNull();
+    expect(byName.get('Synthetic Company')?.type).toBe('company');
   });
 
   it('resumes an interrupted commit from the next bounded chunk with the same key', async () => {

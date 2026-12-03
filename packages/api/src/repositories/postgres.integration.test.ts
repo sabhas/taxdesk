@@ -265,7 +265,7 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         actor,
         requestId: 'db-client-2',
         request: {
-          type: 'business',
+          type: 'company',
           legalName: 'Database Traders (Pvt.) Ltd.',
           ntn: '7654321-0',
           contacts: [{ name: 'Accounts', email: 'db.accounts@example.test', isPrimary: true }],
@@ -335,7 +335,7 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
       expect(await names({ q: '35202-1234567-1' })).toEqual(['Database Individual']);
       expect(await names({ q: '35202-12345' })).toEqual([]);
       expect(await names({ q: '%' })).toEqual([]);
-      expect(await names({ type: 'business' })).toEqual(['Database Traders (Pvt.) Ltd.']);
+      expect(await names({ type: 'company' })).toEqual(['Database Traders (Pvt.) Ltd.']);
       expect(await names({ manager: 'unassigned' })).toEqual(['Database Traders (Pvt.) Ltd.']);
 
       const firstPage = await service.listClients(actor, { state: 'active', limit: 1 });
@@ -566,6 +566,252 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         });
       });
     });
+
+    describe('client types and AOP members (TD-208)', () => {
+      let aopSequence = 0;
+
+      async function newClient(type: 'individual' | 'aop' | 'company') {
+        const actor = await ownerActor();
+        aopSequence += 1;
+        tick();
+        const shared = { contacts: [], assignedManagerUserId: null };
+        const request =
+          type === 'individual'
+            ? {
+                type,
+                legalName: `AOP Person ${String(aopSequence)}`,
+                cnic: `61101-${String(6_000_000 + aopSequence)}-4`,
+                ...shared,
+              }
+            : {
+                type,
+                legalName: `AOP Entity ${String(aopSequence)}`,
+                ntn: String(4_000_000 + aopSequence),
+                ...shared,
+              };
+        return await dependencies.clientService.createClient({
+          actor,
+          requestId: `db-aop-${String(aopSequence)}`,
+          request,
+        });
+      }
+
+      async function setMembers(
+        aopId: string,
+        members: { clientId: string; shareBasisPoints: number | null }[],
+      ) {
+        const actor = await ownerActor();
+        const current = await dependencies.clientService.getClient(actor, aopId);
+        tick();
+        return await dependencies.clientService.updateClient({
+          actor,
+          clientId: aopId,
+          expectedVersion: current.version,
+          requestId: `db-aop-edit-${aopId}`,
+          request: {
+            type: 'aop',
+            legalName: current.legalName,
+            contacts: [],
+            notes: current.notes,
+            assignedManagerUserId: null,
+            members,
+          },
+        });
+      }
+
+      it('accepts the three types and lets only an individual carry a CNIC', async () => {
+        const company = await newClient('company');
+        const aop = await newClient('aop');
+        await expect(
+          executor.query("UPDATE clients SET client_type = 'business' WHERE id = $1", [company.id]),
+        ).rejects.toMatchObject({ code: '23514' });
+        const individual = await executor.query(
+          'SELECT cnic_ciphertext, cnic_blind_index, cnic_masked FROM clients WHERE cnic_ciphertext IS NOT NULL LIMIT 1',
+        );
+        for (const id of [company.id, aop.id]) {
+          await expect(
+            executor.query(
+              'UPDATE clients SET cnic_ciphertext = $2, cnic_blind_index = $3, cnic_masked = $4 WHERE id = $1',
+              [
+                id,
+                individual[0]?.['cnic_ciphertext'],
+                'f'.repeat(64),
+                individual[0]?.['cnic_masked'],
+              ],
+            ),
+          ).rejects.toMatchObject({ code: '23514' });
+        }
+      });
+
+      it('refuses migration 0015 while a business client exists', async () => {
+        const migration = await readFile(
+          join(migrationsDirectory, '0015_client_types_and_aop_members.sql'),
+          'utf8',
+        );
+        const guard = /DO \$\$[\s\S]*?\$\$;/u.exec(migration)?.[0];
+        expect(guard).toContain('without business clients');
+        // With no business client the guard passes.
+        await executor.query(guard!);
+        const company = await newClient('company');
+        const rolledBack = new Error('roll back');
+        await expect(
+          executor.transaction(async (transaction) => {
+            // Recreate the pre-0015 state inside a transaction that is rolled back.
+            await transaction.query(
+              'ALTER TABLE clients DROP CONSTRAINT clients_client_type_check',
+            );
+            await transaction.query("UPDATE clients SET client_type = 'business' WHERE id = $1", [
+              company.id,
+            ]);
+            await expect(transaction.query(guard!)).rejects.toThrow(
+              /needs a database without business clients/u,
+            );
+            throw rolledBack;
+          }),
+        ).rejects.toBe(rolledBack);
+        const rows = await executor.query('SELECT client_type FROM clients WHERE id = $1', [
+          company.id,
+        ]);
+        expect(rows[0]?.['client_type']).toBe('company');
+      });
+
+      it('stores members with shares and records codes only', async () => {
+        const aop = await newClient('aop');
+        const first = await newClient('individual');
+        const second = await newClient('individual');
+        const saved = await setMembers(aop.id, [
+          { clientId: first.id, shareBasisPoints: 6000 },
+          { clientId: second.id, shareBasisPoints: null },
+        ]);
+        expect(saved.aopMembers.map((member) => [member.id, member.shareBasisPoints])).toEqual(
+          expect.arrayContaining([
+            [first.id, 6000],
+            [second.id, null],
+          ]),
+        );
+        const actor = await ownerActor();
+        const member = await dependencies.clientService.getClient(actor, first.id);
+        expect(member.aopMemberships.map((link) => link.id)).toEqual([aop.id]);
+
+        const rows = await executor.query(
+          'SELECT member_client_id, share_basis_points FROM aop_members WHERE aop_client_id = $1 ORDER BY share_basis_points NULLS LAST',
+          [aop.id],
+        );
+        expect(rows).toEqual([
+          { member_client_id: first.id, share_basis_points: 6000 },
+          { member_client_id: second.id, share_basis_points: null },
+        ]);
+        const audit = await executor.query(
+          "SELECT metadata FROM audit_events WHERE action = 'client.aop_members_changed' AND entity_id = $1",
+          [aop.id],
+        );
+        expect(audit).toHaveLength(1);
+        expect(audit[0]?.['metadata']).toMatchObject({
+          clientCode: aop.clientCode,
+          addedCodes: `${first.clientCode},${second.clientCode}`,
+          addedShares: '6000,',
+        });
+        expect(JSON.stringify(audit)).not.toContain('AOP Person');
+      });
+
+      it('guards member types, the pair, the share range, and self links in the database', async () => {
+        const aop = await newClient('aop');
+        const company = await newClient('company');
+        const person = await newClient('individual');
+        const insert = async (aopId: string, memberId: string, share: number | null = null) =>
+          await executor.query(
+            `INSERT INTO aop_members (aop_client_id, member_client_id, share_basis_points, created_at)
+             VALUES ($1, $2, $3, now())`,
+            [aopId, memberId, share],
+          );
+        await expect(insert(company.id, person.id)).rejects.toMatchObject({ code: '23514' });
+        await expect(insert(aop.id, company.id)).rejects.toMatchObject({ code: '23514' });
+        await expect(insert(aop.id, aop.id)).rejects.toMatchObject({ code: '23514' });
+        await expect(insert(aop.id, person.id, 0)).rejects.toMatchObject({ code: '23514' });
+        await expect(insert(aop.id, person.id, 10_001)).rejects.toMatchObject({ code: '23514' });
+        await insert(aop.id, person.id, 10_000);
+        await expect(insert(aop.id, person.id)).rejects.toMatchObject({ code: '23505' });
+        // The repository maps a database rejection to the API's conflict.
+        await expect(
+          dependencies.repositories.clients.replaceAopMembers(company.id, [
+            {
+              aopClientId: company.id,
+              memberClientId: person.id,
+              shareBasisPoints: null,
+              createdAt: new Date().toISOString(),
+            },
+          ]),
+        ).rejects.toMatchObject({ name: 'AopMemberRuleError' });
+      });
+
+      it('waits for a concurrent archive and then refuses the archived member', async () => {
+        const aop = await newClient('aop');
+        const person = await newClient('individual');
+        let addition: Promise<unknown> | null = null;
+        await executor.transaction(async (transaction) => {
+          // The archive holds the member's row lock until this transaction commits.
+          await transaction.query(
+            'UPDATE clients SET deleted_at = now(), version = version + 1 WHERE id = $1',
+            [person.id],
+          );
+          addition = setMembers(aop.id, [{ clientId: person.id, shareBasisPoints: null }]);
+          // Give the addition time to pass its pre-check and block on the member's lock.
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        });
+        await expect(addition).rejects.toMatchObject({
+          status: 409,
+          code: 'CLIENT_AOP_MEMBERS_INVALID',
+        });
+        const rows = await executor.query('SELECT 1 FROM aop_members WHERE aop_client_id = $1', [
+          aop.id,
+        ]);
+        expect(rows).toEqual([]);
+      });
+
+      it('lets only one of two concurrent member edits at the same version win', async () => {
+        for (let round = 0; round < 3; round += 1) {
+          const aop = await newClient('aop');
+          const first = await newClient('individual');
+          const second = await newClient('individual');
+          const actor = await ownerActor();
+          tick();
+          const edit = (memberId: string) =>
+            dependencies.clientService.updateClient({
+              actor,
+              clientId: aop.id,
+              expectedVersion: aop.version,
+              requestId: `db-aop-race-${memberId}`,
+              request: {
+                type: 'aop',
+                legalName: aop.legalName,
+                contacts: [],
+                notes: aop.notes,
+                assignedManagerUserId: null,
+                members: [{ clientId: memberId, shareBasisPoints: null }],
+              },
+            });
+          const results = await Promise.allSettled([edit(first.id), edit(second.id)]);
+          const won = results.flatMap((result) =>
+            result.status === 'fulfilled' ? [result.value] : [],
+          );
+          expect(won).toHaveLength(1);
+          const lost = results.find((result) => result.status === 'rejected');
+          expect(lost?.status === 'rejected' ? lost.reason : null).toMatchObject({ status: 412 });
+          const rows = await executor.query(
+            'SELECT member_client_id FROM aop_members WHERE aop_client_id = $1',
+            [aop.id],
+          );
+          expect(rows.map((row) => row['member_client_id'])).toEqual(
+            won[0]?.aopMembers.map((member) => member.id),
+          );
+          const events = await executor.query(
+            "SELECT 1 FROM audit_events WHERE action = 'client.aop_members_changed' AND entity_id = $1",
+            [aop.id],
+          );
+          expect(events).toHaveLength(1);
+        }
+      });
+    });
   });
 
   describe('tax-case workflow repositories', () => {
@@ -639,7 +885,7 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         actor: owner,
         requestId: 'db-case-client',
         request: {
-          type: 'business',
+          type: 'company',
           legalName: `Database Case Client ${String(clockNow.getTime())}`,
           ntn: String(1_000_000 + (clockNow.getTime() % 8_000_000)).slice(0, 7),
           contacts: [],

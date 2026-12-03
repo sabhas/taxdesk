@@ -397,4 +397,38 @@ describe('sample import generator', () => {
     );
     expect(first.sourceTotals.openingBalanceMinor).toBeGreaterThan(0);
   });
+
+  it('mixes individual, AOP, and company clients with the identifiers each type needs (TD-208)', () => {
+    const sample = generateSampleImport({
+      clients: 200,
+      casesPerClient: 0,
+      balanceShare: 0,
+      seed: 11,
+      service: 'Income tax return',
+      taxYear: 2026,
+      asOfDate: '2026-06-30',
+      withExceptions: false,
+    });
+    const parsed = parseCsv(sample.files['clients.v1']);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    const [header, ...rows] = parsed.rows;
+    const column = (name: string) => header?.indexOf(name) ?? -1;
+    const typeAt = column('client_type');
+    const cnicAt = column('cnic');
+    const ntnAt = column('ntn');
+    const counts = new Map<string, number>();
+    for (const row of rows) {
+      const type = row[typeAt] ?? '';
+      counts.set(type, (counts.get(type) ?? 0) + 1);
+      if (type === 'individual') {
+        expect(row[cnicAt]).not.toBe('');
+      } else {
+        expect(row[cnicAt]).toBe('');
+        expect(row[ntnAt]).not.toBe('');
+      }
+    }
+    expect([...counts.keys()].sort()).toEqual(['aop', 'company', 'individual']);
+    expect(counts.get('individual')).toBeGreaterThan(counts.get('aop') ?? 0);
+  });
 });

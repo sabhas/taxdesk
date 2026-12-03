@@ -6,9 +6,18 @@ import type {
   DuplicateMatchReason,
 } from '@taxdesk/shared';
 
+/** Short client type labels for lists, badges, and detail pages (ADR 0014). */
 export const CLIENT_TYPE_LABELS: Readonly<Record<ClientType, string>> = {
   individual: 'Individual',
-  business: 'Business',
+  aop: 'AOP',
+  company: 'Company',
+};
+
+/** Client type labels in type selectors, where "AOP" is spelled out. */
+export const CLIENT_TYPE_OPTION_LABELS: Readonly<Record<ClientType, string>> = {
+  individual: 'Individual',
+  aop: 'AOP (Association of Persons)',
+  company: 'Company',
 };
 
 export const CLIENT_FIELD_LABELS: Readonly<Record<ClientField, string>> = {
@@ -28,6 +37,7 @@ export const ACTIVITY_LABELS: Readonly<Record<ClientActivityAction, string>> = {
   'client.restored': 'Restored the client',
   'client.duplicate_override': 'Overrode a duplicate warning',
   'client.group_changed': 'Changed the parent client',
+  'client.aop_members_changed': 'Changed the AOP members',
 };
 
 export const DUPLICATE_REASON_LABELS: Readonly<Record<DuplicateMatchReason, string>> = {

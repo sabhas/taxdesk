@@ -40,6 +40,17 @@ export interface ClientContactRecord {
   readonly version: number;
 }
 
+/**
+ * One AOP membership (TD-208): an individual client linked to an AOP client,
+ * with an optional profit share in basis points.
+ */
+export interface AopMemberRecord {
+  readonly aopClientId: string;
+  readonly memberClientId: string;
+  readonly shareBasisPoints: number | null;
+  readonly createdAt: string;
+}
+
 /** The editable fields written by an update; `version` and `updatedAt` are set by the repository. */
 export interface ClientChanges {
   readonly legalName: string;

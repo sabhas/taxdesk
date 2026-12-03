@@ -6,6 +6,9 @@ import {
 } from './billing.js';
 import { CaseListQuerySchema, CaseQueueCountsQuerySchema } from './case.js';
 import {
+  AopMembersInputSchema,
+  CLIENT_TYPES,
+  ClientAopLinkSchema,
   ClientCreateRequestSchema,
   ClientGroupRefSchema,
   ClientListQuerySchema,
@@ -19,6 +22,9 @@ import {
   normalizeEmail,
   normalizeNtn,
   normalizePhone,
+  aopSharesNeedWarning,
+  formatSharePercent,
+  parseSharePercent,
 } from './client.js';
 import { ROLE_DEFINITIONS, roleHasPermission } from './identity.js';
 
@@ -111,29 +117,55 @@ describe('client create validation by type', () => {
     expect(issues(parsed)).toContain('cnic');
   });
 
-  it('requires an NTN for a business and rejects a CNIC on it', () => {
-    const missing = ClientCreateRequestSchema.safeParse({
-      type: 'business',
-      legalName: 'Test Business',
-      contacts: [],
-      assignedManagerUserId: null,
-    });
-    expect(issues(missing)).toContain('ntn');
+  it.each(['aop', 'company'] as const)(
+    'requires an NTN for a %s and rejects a CNIC on it',
+    (type) => {
+      const missing = ClientCreateRequestSchema.safeParse({
+        type,
+        legalName: 'Test Business',
+        contacts: [],
+        assignedManagerUserId: null,
+      });
+      expect(issues(missing)).toContain('ntn');
 
-    const withCnic = ClientCreateRequestSchema.safeParse({
+      const withCnic = ClientCreateRequestSchema.safeParse({
+        type,
+        legalName: 'Test Business',
+        ntn: '1234567-8',
+        cnic: '35202-1234567-1',
+        contacts: [],
+        assignedManagerUserId: null,
+      });
+      expect(withCnic.success).toBe(false);
+
+      const valid = ClientCreateRequestSchema.safeParse({
+        type,
+        legalName: 'Test Business',
+        ntn: '1234567-8',
+        contacts: [],
+        assignedManagerUserId: null,
+      });
+      expect(valid.success).toBe(true);
+    },
+  );
+
+  it('offers exactly the individual, AOP, and company types (TD-208)', () => {
+    expect(CLIENT_TYPES).toEqual(['individual', 'aop', 'company']);
+    const legacy = ClientCreateRequestSchema.safeParse({
       type: 'business',
       legalName: 'Test Business',
       ntn: '1234567-8',
-      cnic: '35202-1234567-1',
       contacts: [],
       assignedManagerUserId: null,
     });
-    expect(withCnic.success).toBe(false);
+    expect(legacy.success).toBe(false);
+    expect(ClientListQuerySchema.safeParse({ type: 'business' }).success).toBe(false);
+    expect(ClientListQuerySchema.safeParse({ type: 'aop' }).success).toBe(true);
   });
 
   it('validates contacts: a channel each and at most one primary', () => {
     const noChannel = ClientCreateRequestSchema.safeParse({
-      type: 'business',
+      type: 'company',
       legalName: 'Test Business',
       ntn: '1234567',
       contacts: [{ name: 'Nobody', isPrimary: false }],
@@ -142,7 +174,7 @@ describe('client create validation by type', () => {
     expect(issues(noChannel)).toContain('contacts.0.email');
 
     const twoPrimary = ClientCreateRequestSchema.safeParse({
-      type: 'business',
+      type: 'company',
       legalName: 'Test Business',
       ntn: '1234567',
       contacts: [contact, { ...contact, name: 'Second' }],
@@ -151,7 +183,7 @@ describe('client create validation by type', () => {
     expect(issues(twoPrimary)).toContain('contacts');
 
     const badPhone = ClientCreateRequestSchema.safeParse({
-      type: 'business',
+      type: 'company',
       legalName: 'Test Business',
       ntn: '1234567',
       contacts: [{ name: 'Phone', phone: '12', isPrimary: false }],
@@ -162,7 +194,7 @@ describe('client create validation by type', () => {
 
   it('requires a meaningful duplicate override reason when one is sent', () => {
     const parsed = ClientCreateRequestSchema.safeParse({
-      type: 'business',
+      type: 'company',
       legalName: 'Test Business',
       ntn: '1234567',
       contacts: [],
@@ -185,7 +217,7 @@ describe('client update validation', () => {
     expect(parsed.success).toBe(true);
   });
 
-  it('lets an individual clear their NTN but not a business', () => {
+  it('lets an individual clear their NTN but not a company', () => {
     expect(
       ClientUpdateRequestSchema.safeParse({
         type: 'individual',
@@ -198,7 +230,7 @@ describe('client update validation', () => {
     ).toBe(true);
     expect(
       ClientUpdateRequestSchema.safeParse({
-        type: 'business',
+        type: 'company',
         legalName: 'Test Business',
         ntn: null,
         contacts: [],
@@ -305,5 +337,108 @@ describe('client groups (TD-207)', () => {
     };
     expect(GroupBillingTotalsSchema.safeParse(totals).success).toBe(true);
     expect(GroupBillingTotalsSchema.safeParse({ ...totals, paidMinor: 10.5 }).success).toBe(false);
+  });
+});
+
+describe('AOP members (TD-208)', () => {
+  const MEMBER_A = '0198a000-0000-7000-8000-0000000000b1';
+  const MEMBER_B = '0198a000-0000-7000-8000-0000000000b2';
+  const update = (members: unknown) => ({
+    type: 'aop',
+    legalName: 'Test Partners',
+    contacts: [],
+    notes: '',
+    assignedManagerUserId: null,
+    members,
+  });
+
+  it('accepts a member list only on an AOP update, and omitting it keeps the stored list', () => {
+    expect(
+      ClientUpdateRequestSchema.safeParse(
+        update([
+          { clientId: MEMBER_A, shareBasisPoints: 5000 },
+          { clientId: MEMBER_B, shareBasisPoints: null },
+        ]),
+      ).success,
+    ).toBe(true);
+    expect(ClientUpdateRequestSchema.safeParse(update(undefined)).success).toBe(true);
+    expect(ClientUpdateRequestSchema.safeParse({ ...update([]), type: 'company' }).success).toBe(
+      false,
+    );
+    expect(ClientUpdateRequestSchema.safeParse({ ...update([]), type: 'individual' }).success).toBe(
+      false,
+    );
+    // Members are set from the AOP's edit form, never on create.
+    expect(
+      ClientCreateRequestSchema.safeParse({
+        type: 'aop',
+        legalName: 'Test Partners',
+        ntn: '1234567',
+        contacts: [],
+        assignedManagerUserId: null,
+        members: [],
+      }).success,
+    ).toBe(false);
+  });
+
+  it('rejects a duplicate member, more than 50 members, and shares outside 0.01–100%', () => {
+    expect(
+      AopMembersInputSchema.safeParse([
+        { clientId: MEMBER_A, shareBasisPoints: null },
+        { clientId: MEMBER_A, shareBasisPoints: 100 },
+      ]).success,
+    ).toBe(false);
+    const fiftyOne = Array.from({ length: 51 }, (_, index) => ({
+      clientId: `0198a000-0000-7000-8000-${String(index).padStart(12, '0')}`,
+      shareBasisPoints: null,
+    }));
+    expect(AopMembersInputSchema.safeParse(fiftyOne).success).toBe(false);
+    expect(AopMembersInputSchema.safeParse(fiftyOne.slice(0, 50)).success).toBe(true);
+    for (const share of [0, 10_001, 12.5, -1]) {
+      expect(
+        AopMembersInputSchema.safeParse([{ clientId: MEMBER_A, shareBasisPoints: share }]).success,
+      ).toBe(false);
+    }
+    expect(
+      AopMembersInputSchema.safeParse([{ clientId: MEMBER_A, shareBasisPoints: 10_000 }]).success,
+    ).toBe(true);
+  });
+
+  it('parses and formats percentages as basis points', () => {
+    expect(parseSharePercent('33.33')).toBe(3333);
+    expect(parseSharePercent('50')).toBe(5000);
+    expect(parseSharePercent('12.5%')).toBe(1250);
+    expect(parseSharePercent(' 0.01 ')).toBe(1);
+    expect(parseSharePercent('12.345')).toBeNull();
+    expect(parseSharePercent('abc')).toBeNull();
+    expect(parseSharePercent('')).toBeNull();
+    expect(formatSharePercent(3333)).toBe('33.33%');
+    expect(formatSharePercent(5000)).toBe('50%');
+    expect(formatSharePercent(1250)).toBe('12.5%');
+    expect(formatSharePercent(1)).toBe('0.01%');
+    expect(formatSharePercent(10_000)).toBe('100%');
+  });
+
+  it('warns only when entered shares do not total 100%', () => {
+    expect(aopSharesNeedWarning([]).warn).toBe(false);
+    expect(aopSharesNeedWarning([null, undefined]).warn).toBe(false);
+    expect(aopSharesNeedWarning([5000, 5000]).warn).toBe(false);
+    expect(aopSharesNeedWarning([3333, 3333, 3333])).toEqual({
+      warn: true,
+      totalBasisPoints: 9999,
+    });
+    expect(aopSharesNeedWarning([6000, null]).warn).toBe(true);
+  });
+
+  it('describes a membership link with its share', () => {
+    expect(
+      ClientAopLinkSchema.safeParse({
+        id: MEMBER_A,
+        clientCode: 'CL-00002',
+        displayName: 'Test Member',
+        state: 'archived',
+        shareBasisPoints: null,
+      }).success,
+    ).toBe(true);
   });
 });
