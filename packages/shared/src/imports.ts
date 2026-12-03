@@ -204,7 +204,7 @@ const CASES_V1: ImportTemplateSpec = {
   version: 1,
   title: 'Active cases',
   description:
-    'Open tax cases. Each case uses the service’s default workflow template (latest published version).',
+    'Open tax cases. Each case follows the service’s workflow (its latest published version).',
   columns: [
     {
       name: 'external_ref',
@@ -224,7 +224,7 @@ const CASES_V1: ImportTemplateSpec = {
       name: 'service',
       required: 'always',
       format: 'Name of an active service (case-insensitive)',
-      description: 'The service must have a default workflow template with a published version.',
+      description: 'The case follows the service’s workflow (its latest published version).',
       example: 'Income tax return',
     },
     {
@@ -567,7 +567,6 @@ export const IMPORT_REASON_MESSAGES = {
   CASE_NOT_FOUND: 'No case matches this reference.',
   CASE_OTHER_CLIENT: 'The case belongs to a different client.',
   SERVICE_NOT_FOUND: 'No active service has this name.',
-  SERVICE_WITHOUT_WORKFLOW: 'The service has no default workflow with a published version.',
   STATUS_NOT_FOUND: 'The workflow has no open status with this key.',
   USER_NOT_FOUND: 'No active staff member with this username can take this role.',
   SAME_REVIEWER: 'The reviewer must differ from the primary consultant.',

@@ -255,7 +255,7 @@ window.TAXDESK_UAT = [
         id: 'TD-301',
         title: 'Service types',
         cases: [
-          ['Create a service', 'manager', 'pos', 'A published workflow', ['Services → New service with fee, deadline, policy, workflow'], 'Listed and selectable for new cases'],
+          ['Create a service', 'manager', 'pos', 'A published workflow', ['Services → New service with category, fee, deadline, policy, workflow'], 'Listed under its category and selectable for new cases'],
           ['Fee change does not touch open cases', 'manager', 'pos', 'An open case for the service', ['Change the service fee', 'Open the existing case'], 'The case keeps its original fee'],
           ['Consultant cannot manage services', 'consultant', 'neg', '—', ['Open /services'], 'Not in the menu; refused'],
         ],
@@ -280,7 +280,7 @@ window.TAXDESK_UAT = [
         id: 'TD-304',
         title: 'Create a tax case',
         cases: [
-          ['Open a case from a client', 'consultant', 'pos', 'Client managed by t.consultant', ['Client page → Open case → fill in → Open case'], 'TC-xxxxx code; initial status; due date pre-filled'],
+          ['Open a case from a client', 'consultant', 'pos', 'Client managed by t.consultant', ['Client page → Open case → fill in → Open case'], 'TC-xxxxx code; initial status; due date pre-filled; no workflow to choose'],
           ['Duplicate warning needs a reason', 'manager', 'neg', 'Open case for the same client, service (Warn), and year', ['Open another'], '"Possible duplicate case"; needs a reason; Open case anyway'],
           ['Duplicate blocked by policy', 'manager', 'neg', 'Service with Block policy and an open case', ['Open another for the same client and year'], 'Refused'],
           ['Consultant cannot assign someone else', 'consultant', 'neg', '—', ['New case; try a different primary consultant'], 'Only themselves allowed'],
@@ -336,6 +336,23 @@ window.TAXDESK_UAT = [
         title: 'Concurrency',
         cases: [
           ['Two people move the status at once', 'manager', 'neg', 'Same case in two windows', ['Move the status in both, one after the other, without reloading'], 'Second is refused with a conflict; only one move in history'],
+        ],
+      },
+      {
+        id: 'TD-311',
+        title: 'Service categories and service-owned workflows',
+        cases: [
+          ['Seeded categories are listed', 'manager', 'pos', 'Fresh database', ['Services → Categories section'], 'Income Tax, Sales Tax, Sales Tax on Services, Agri. Income Tax, in that order'],
+          ['Add and reorder a category', 'manager', 'pos', '—', ['New category "Corporate Tax", display order 5 → Create category'], 'Listed first in Categories and in the service form'],
+          ['Service needs a category and a workflow', 'manager', 'neg', '—', ['New service; leave Category and Workflow empty → Create service'], '"Choose a category." and "Choose a workflow."; nothing saved'],
+          ['Unpublished workflow is not offered', 'manager', 'neg', 'A template with only a draft', ['New service → open the Workflow list'], 'The draft-only template is not listed'],
+          ['Open a case without choosing a workflow', 'consultant', 'pos', 'Service "Income tax return" in Income Tax using "Annual return" v1', ['New case → choose the service under Income Tax'], 'Form shows "Workflow: Annual return v1"; case opens on version 1'],
+          ['New version applies to new cases only', 'manager', 'pos', 'Open case on version 1', ['Publish version 2 of the workflow', 'Open another case for the service'], 'New case uses version 2; the old case still shows version 1'],
+          ['Change a service\'s workflow', 'manager', 'pos', 'Open case for the service', ['Edit the service → choose another workflow → Save service', 'Open a new case'], 'New case follows the new workflow; the old case keeps its workflow; Audit shows service_type.updated'],
+          ['Category with services cannot be archived', 'manager', 'neg', 'Income Tax has an active service', ['Categories → Archive Income Tax'], '"This category has 1 active service. Move them to another category or archive them first."'],
+          ['One workflow, many services', 'manager', 'pos', 'Two services use "Annual return"', ['Workflows'], 'Used by lists both services'],
+          ['Filter cases by category', 'manager', 'pos', 'Cases in Income Tax and Sales Tax services', ['Cases → Category: Sales Tax', 'Reports → Category: Sales Tax'], 'Only Sales Tax cases; counts match the list'],
+          ['Consultant cannot manage categories', 'consultant', 'neg', '—', ['Open /services'], 'Not in the menu; refused'],
         ],
       },
     ],

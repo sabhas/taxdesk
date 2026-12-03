@@ -14,6 +14,7 @@ import { buildDependencies, type AppDependencies } from '../dependencies.js';
 import { BootstrapService } from '../domain/auth/bootstrap-service.js';
 import type { Actor } from '../domain/auth/types.js';
 import { CombinedInvoiceRuleError, type Repositories } from './ports.js';
+import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
 
 /**
  * Epic 5 repositories and migration 0008 against PostgreSQL. The suite runs in
@@ -54,7 +55,6 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
   let clientA: string;
   let caseA: string;
   let serviceId: string;
-  let workflowVersionId: string;
 
   const tick = (): string => {
     clockNow = new Date(clockNow.getTime() + 1_000);
@@ -134,7 +134,7 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
       },
     });
     tick();
-    const version = await dependencies.workflowTemplateService.publish({
+    await dependencies.workflowTemplateService.publish({
       actor: owner,
       templateId: template.id,
       versionId: template.draft!.id,
@@ -151,11 +151,11 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
         defaultFeeMinor: 1_000_000,
         defaultDeadlineOffsetDays: 30,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: template.id,
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: template.id,
       },
     });
     serviceId = service.id;
-    workflowVersionId = version.id;
     tick();
     clientA = (
       await dependencies.clientService.createClient({
@@ -179,7 +179,6 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
           clientId: clientA,
           serviceTypeId: service.id,
           taxYear: 2025,
-          workflowVersionId: version.id,
           dueDate: '2026-09-30',
           primaryConsultantUserId: owner.userId,
           reviewerUserId: null,
@@ -507,7 +506,6 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
           clientId,
           serviceTypeId: serviceId,
           taxYear: 2024,
-          workflowVersionId,
           dueDate: '2026-09-30',
           primaryConsultantUserId: owner.userId,
           reviewerUserId: null,
@@ -628,7 +626,6 @@ describeWithDatabase('billing repositories and triggers against PostgreSQL', () 
           clientId,
           serviceTypeId: serviceId,
           taxYear: 2023,
-          workflowVersionId,
           dueDate: '2026-09-30',
           primaryConsultantUserId: owner.userId,
           reviewerUserId: null,

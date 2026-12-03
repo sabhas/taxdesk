@@ -53,7 +53,7 @@
             </table>
           </div>
           <p>
-            Each queue shows a count, which always matches its list. Filter by Service, Status key
+            Each queue shows a count, which always matches its list. Filter by Category, Service, Status key
             (for example <code>in_review</code>), Primary consultant, Reviewer, Tax year, and
             Group. <strong>Group</strong> lists the cases of a group head and its members (see
             <a href="clients.html#groups">Client groups</a>); the queue counts follow the filter.
@@ -67,9 +67,11 @@
               <span class="ui">Open case</span> on a client's page (the client is pre-filled).
             </li>
             <li>
-              Choose the <strong>Client</strong>, <strong>Service</strong>, <strong>Tax
-              year</strong>, and <strong>Workflow</strong> version. The <strong>Due date</strong> is
-              pre-filled from the service's deadline; change it if needed.
+              Choose the <strong>Client</strong>, <strong>Service</strong> (listed under its
+              category), and <strong>Tax year</strong>. Under the service you see its fee and the
+              workflow the case will follow, for example "Workflow: Annual return v3". You do not
+              choose a workflow. The <strong>Due date</strong> is pre-filled from the service's
+              deadline; change it if needed.
             </li>
             <li>
               Choose the <strong>Primary consultant</strong> (required) and an optional
@@ -79,8 +81,8 @@
             <li>Add notes and select <span class="ui">Open case</span>.</li>
           </ol>
           <p>
-            The case gets a code such as <code>TC-00042</code> and copies the workflow version's
-            statuses and checklist.
+            The case gets a code such as <code>TC-00042</code> and copies the statuses and checklist
+            of the latest published version of the service's workflow.
           </p>
           <div class="callout warn">
             <strong>Possible duplicate case</strong>

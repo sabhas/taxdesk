@@ -12,6 +12,7 @@ import {
   type TestHarness,
 } from '../testing/harness.js';
 import type { UserRecord } from '../domain/auth/types.js';
+import { INCOME_TAX_CATEGORY_ID } from '../repositories/in-memory-cases.js';
 
 /**
  * TD-207 client groups: the parent link on the versioned client edit, the
@@ -569,7 +570,8 @@ async function openCase(w: World, client: Record<string, any>): Promise<Record<s
       defaultFeeMinor: 1_500_000,
       defaultDeadlineOffsetDays: 30,
       duplicateCasePolicy: 'warn',
-      defaultWorkflowTemplateId: template.data['id'],
+      categoryId: INCOME_TAX_CATEGORY_ID,
+      workflowTemplateId: template.data['id'],
     },
   });
   const created = await w.call('/api/v1/cases', {
@@ -579,7 +581,6 @@ async function openCase(w: World, client: Record<string, any>): Promise<Record<s
       clientId: client['id'],
       serviceTypeId: service.data['id'],
       taxYear: 2026,
-      workflowVersionId: versionId,
       dueDate: '2026-09-30',
       primaryConsultantUserId: w.users.consultant.id,
       reviewerUserId: null,

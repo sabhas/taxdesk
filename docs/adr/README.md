@@ -29,3 +29,4 @@ When implementation begins, create separate ADRs for decisions that change cost,
 | [0010](0010-client-groups-and-combined-invoices.md) | Client groups and combined group invoices | proposed |
 | [0011](0011-browsable-onedrive-folder-layout.md) | Browsable OneDrive folder layout | proposed |
 | [0012](0012-invoice-branding-and-sharing.md) | Firm logo on billing PDFs and sharing invoices from the device | proposed |
+| [0013](0013-service-categories-and-service-owned-workflows.md) | Service categories and service-owned workflows | proposed |

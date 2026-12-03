@@ -28,6 +28,7 @@ import {
   createInMemoryDocumentState,
 } from './in-memory-documents.js';
 import { DuplicateDocumentUploadError, type Repositories } from './ports.js';
+import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
 
 /**
  * Epic 4 repositories and migration 0007 against PostgreSQL. The suite runs in
@@ -151,7 +152,7 @@ describeWithDatabase('document storage repositories against PostgreSQL', () => {
       },
     });
     tick();
-    const version = await dependencies.workflowTemplateService.publish({
+    await dependencies.workflowTemplateService.publish({
       actor: owner,
       templateId: template.id,
       versionId: template.draft!.id,
@@ -168,7 +169,8 @@ describeWithDatabase('document storage repositories against PostgreSQL', () => {
         defaultFeeMinor: 1_000_000,
         defaultDeadlineOffsetDays: 30,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: template.id,
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: template.id,
       },
     });
     const makeClient = async (name: string, ntn: string): Promise<string> => {
@@ -197,7 +199,6 @@ describeWithDatabase('document storage repositories against PostgreSQL', () => {
           clientId,
           serviceTypeId: service.id,
           taxYear: 2025,
-          workflowVersionId: version.id,
           dueDate: '2026-09-30',
           primaryConsultantUserId: owner.userId,
           reviewerUserId: null,

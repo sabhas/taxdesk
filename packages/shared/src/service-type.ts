@@ -2,8 +2,10 @@ import { z } from 'zod';
 import { UuidV7Schema } from './id.js';
 
 /**
- * Deployment-wide service catalog (Epic 3, TD-301). A case copies the service
- * name and fee when it is opened, so later edits never rewrite history.
+ * Deployment-wide service catalog (Epic 3, TD-301, TD-311). A case copies the
+ * service name and fee when it is opened, so later edits never rewrite history.
+ * Every service belongs to one category and owns one workflow template; new
+ * cases use the template's latest published version.
  *
  * Money is an integer count of minor units (paisa for PKR).
  */
@@ -81,8 +83,10 @@ const serviceFields = {
       `Use at most ${String(SERVICE_TYPE_LIMITS.deadlineOffsetMaxDays)} days.`,
     ),
   duplicateCasePolicy: DuplicateCasePolicySchema,
-  /** Template whose latest published version is suggested for new cases. */
-  defaultWorkflowTemplateId: UuidV7Schema.nullable(),
+  /** Active category the service is listed under. */
+  categoryId: z.string().min(1, 'Choose a category.').pipe(UuidV7Schema),
+  /** Template whose latest published version every new case of this service follows. */
+  workflowTemplateId: z.string().min(1, 'Choose a workflow.').pipe(UuidV7Schema),
 };
 
 export const ServiceTypeCreateRequestSchema = z
@@ -104,10 +108,22 @@ export const ServiceTypeSchema = z
     defaultFeeMinor: MinorAmountSchema,
     defaultDeadlineOffsetDays: z.number().int().min(0),
     duplicateCasePolicy: DuplicateCasePolicySchema,
-    defaultWorkflowTemplate: z
-      .object({ id: UuidV7Schema, name: z.string().min(1).max(120) })
-      .strict()
-      .nullable(),
+    category: z
+      .object({
+        id: UuidV7Schema,
+        name: z.string().min(1).max(120),
+        /** The category's display order, so lists can group services without another request. */
+        sortOrder: z.number().int().min(0),
+      })
+      .strict(),
+    workflowTemplate: z
+      .object({
+        id: UuidV7Schema,
+        name: z.string().min(1).max(120),
+        /** Version new cases will follow. */
+        publishedVersionNumber: z.number().int().positive(),
+      })
+      .strict(),
     state: ServiceTypeStateSchema,
     archivedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),

@@ -41,6 +41,8 @@ TD-411 (browsable OneDrive folder layout, 3 points, Epic 4) was added on 2026-11
 
 TD-512 (firm logo on invoices and receipts, 3 points, Epic 5) and TD-513 (share an invoice from the app, 3 points, Epic 5) were added on 2026-11-22 after the firm's representative tested staging. Both are unscheduled and independent of each other; see the Epic 5 PRD.
 
+TD-311 (service categories and service-owned workflows, 5 points, Epic 3) was added on 2026-11-24. Each service gets a required category and a required workflow, and opening a case no longer asks for a workflow. It is unscheduled and assumes reset local and staging databases; see the Epic 3 PRD.
+
 ## Engineering build order
 
 Within every story, build in this order unless the PRD says otherwise:

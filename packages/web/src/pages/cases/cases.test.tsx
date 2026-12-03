@@ -8,6 +8,7 @@ import {
   type CaseListItem,
   type CurrentSession,
   type RoleKey,
+  type ServiceCategory,
   type ServiceType,
   type TaxCase,
   type WorkflowTemplate,
@@ -71,6 +72,29 @@ function problem(status: number, code: string, detail: string): Response {
   );
 }
 
+const CATEGORY_ID = '019ab3f0-0000-7000-8000-000000000001';
+
+const incomeTax: ServiceCategory = {
+  id: CATEGORY_ID,
+  name: 'Income Tax',
+  description: '',
+  sortOrder: 10,
+  activeServiceCount: 1,
+  state: 'active',
+  archivedAt: null,
+  createdAt: NOW,
+  updatedAt: NOW,
+  version: 1,
+};
+
+const salesTax: ServiceCategory = {
+  ...incomeTax,
+  id: '019ab3f0-0000-7000-8000-000000000002',
+  name: 'Sales Tax',
+  sortOrder: 20,
+  activeServiceCount: 0,
+};
+
 const service: ServiceType = {
   id: SERVICE_ID,
   name: 'Individual return',
@@ -78,7 +102,8 @@ const service: ServiceType = {
   defaultFeeMinor: 1_500_000,
   defaultDeadlineOffsetDays: 30,
   duplicateCasePolicy: 'warn',
-  defaultWorkflowTemplate: { id: TEMPLATE_ID, name: 'Annual return' },
+  category: { id: CATEGORY_ID, name: 'Income Tax', sortOrder: 10 },
+  workflowTemplate: { id: TEMPLATE_ID, name: 'Annual return', publishedVersionNumber: 1 },
   state: 'active',
   archivedAt: null,
   createdAt: NOW,
@@ -275,6 +300,7 @@ const template: WorkflowTemplate = {
   description: '',
   latestPublished: { id: VERSION_ID, versionNumber: 1, state: 'published', publishedAt: NOW },
   draft: null,
+  usedBy: [{ id: SERVICE_ID, name: 'Individual return', archived: false }],
   updatedAt: NOW,
   version: 1,
   versions: [{ id: VERSION_ID, versionNumber: 1, state: 'published', publishedAt: NOW }],
@@ -300,6 +326,9 @@ function mockApi(role: RoleKey, handlers: Handler[] = []): Recorded[] {
       }
       if (input === '/api/v1/auth/session') return json(sessionFor(role));
       if (input.startsWith('/api/v1/service-types')) return json({ serviceTypes: [service] });
+      if (input.startsWith('/api/v1/service-categories?')) {
+        return json({ serviceCategories: [incomeTax, salesTax] });
+      }
       if (input === '/api/v1/workflow-templates') {
         return json({
           templates: [
@@ -309,6 +338,7 @@ function mockApi(role: RoleKey, handlers: Handler[] = []): Recorded[] {
               description: template.description,
               latestPublished: template.latestPublished,
               draft: template.draft,
+              usedBy: template.usedBy,
               updatedAt: template.updatedAt,
               version: template.version,
             },
@@ -429,6 +459,32 @@ describe('case queues (TD-308)', () => {
     await expectNoSeriousViolations(rendered.container);
   });
 
+  it('filters the queue and its counts by service category (TD-311)', async () => {
+    const recorded = mockApi('manager', [
+      (r) =>
+        r.url.startsWith('/api/v1/cases?')
+          ? json({ cases: [listItem()], nextCursor: null, total: 1 })
+          : undefined,
+    ]);
+    at('/cases');
+    const rendered = render(<App />);
+    await screen.findByRole('link', { name: 'TC-00001' });
+    const category = screen.getByLabelText('Category');
+    await within(category).findByRole('option', { name: 'Income Tax' });
+    // The service filter lists services under their category.
+    expect(
+      within(screen.getByLabelText('Service')).getByRole('group', { name: 'Income Tax' }),
+    ).toBeInTheDocument();
+    fireEvent.change(category, { target: { value: CATEGORY_ID } });
+    await waitFor(() => {
+      const list = recorded.filter((r) => r.url.startsWith('/api/v1/cases?')).at(-1);
+      expect(list?.url).toContain(`category=${CATEGORY_ID}`);
+      const counts = recorded.filter((r) => r.url.startsWith('/api/v1/cases/queue-counts')).at(-1);
+      expect(counts?.url).toContain(`category=${CATEGORY_ID}`);
+    });
+    await expectNoSeriousViolations(rendered.container);
+  });
+
   it('defaults consultants to My work and hides configuration navigation', async () => {
     const recorded = mockApi('consultant', [
       (r) =>
@@ -455,9 +511,12 @@ describe('case lifecycle in the browser (TD-304–TD-310)', () => {
 
     const serviceSelect = await screen.findByLabelText('Service');
     await screen.findByRole('option', { name: 'Individual return' });
+    // Services are grouped by category, and there is no workflow to choose (TD-311).
+    expect(screen.getByRole('group', { name: 'Income Tax' })).toBeInTheDocument();
+    expect(screen.queryByLabelText('Workflow')).not.toBeInTheDocument();
     fireEvent.change(serviceSelect, { target: { value: SERVICE_ID } });
-    // The service fills its default workflow and a due date from its offset.
-    expect(screen.getByLabelText('Workflow')).toHaveValue(VERSION_ID);
+    // The service shows its workflow and fills a due date from its offset.
+    expect(screen.getByText(/Workflow: Annual return v1/u)).toBeInTheDocument();
     expect(screen.getByLabelText<HTMLInputElement>('Due date').value).toMatch(
       /^\d{4}-\d{2}-\d{2}$/u,
     );
@@ -473,10 +532,10 @@ describe('case lifecycle in the browser (TD-304–TD-310)', () => {
     expect(create?.body).toMatchObject({
       clientId: CLIENT_ID,
       serviceTypeId: SERVICE_ID,
-      workflowVersionId: VERSION_ID,
       primaryConsultantUserId: USER_ID,
       reviewerUserId: REVIEWER_ID,
     });
+    expect(create?.body).not.toHaveProperty('workflowVersionId');
     expect(create?.headers['X-Request-Id']).toBeDefined();
 
     // Filed is blocked until the checklist is complete and verified.
@@ -620,6 +679,17 @@ describe('service and workflow configuration (TD-301–TD-303)', () => {
     fireEvent.change(screen.getByLabelText(/Default fee/u), { target: { value: '12,500.50' } });
     fireEvent.change(screen.getByLabelText('Default deadline (days)'), { target: { value: '15' } });
     fireEvent.change(screen.getByLabelText('Duplicate open cases'), { target: { value: 'block' } });
+    // Category and workflow are required.
+    fireEvent.click(screen.getByRole('button', { name: 'Create service' }));
+    expect(await screen.findByText('Choose a category.')).toBeInTheDocument();
+    expect(screen.getByText('Choose a workflow.')).toBeInTheDocument();
+    expect(recorded.some((r) => r.method === 'POST')).toBe(false);
+    const sheet = screen.getByRole('dialog');
+    fireEvent.change(within(sheet).getByLabelText('Category'), {
+      target: { value: '019ab3f0-0000-7000-8000-000000000002' },
+    });
+    fireEvent.change(within(sheet).getByLabelText('Workflow'), { target: { value: TEMPLATE_ID } });
+    await expectNoSeriousViolations(rendered.container);
     fireEvent.click(screen.getByRole('button', { name: 'Create service' }));
     expect(await screen.findByText('Service created.')).toBeInTheDocument();
     const create = recorded.find((r) => r.method === 'POST' && r.url === '/api/v1/service-types');
@@ -628,7 +698,62 @@ describe('service and workflow configuration (TD-301–TD-303)', () => {
       defaultFeeMinor: 1_250_050,
       defaultDeadlineOffsetDays: 15,
       duplicateCasePolicy: 'block',
+      categoryId: '019ab3f0-0000-7000-8000-000000000002',
+      workflowTemplateId: TEMPLATE_ID,
     });
+  });
+
+  it('groups services by category and manages categories (TD-311)', async () => {
+    const recorded = mockApi('manager', [
+      (r) =>
+        r.method === 'POST' && r.url === '/api/v1/service-categories'
+          ? json(
+              {
+                ...salesTax,
+                id: '019ab3f0-0000-7000-8000-0000000000c5',
+                name: 'Corporate Tax',
+                sortOrder: 30,
+              },
+              201,
+            )
+          : undefined,
+      (r) =>
+        r.method === 'POST' && r.url.endsWith('/archive')
+          ? problem(
+              409,
+              'SERVICE_CATEGORY_IN_USE',
+              'This category has 1 active service. Move them to another category or archive them first.',
+            )
+          : undefined,
+    ]);
+    at('/services');
+    const rendered = render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Income Tax' })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'Income Tax services' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Categories' })).toBeInTheDocument();
+    await expectNoSeriousViolations(rendered.container);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive Income Tax' }));
+    expect(await screen.findByText(/has 1 active service/u)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New category' }));
+    fireEvent.change(await screen.findByLabelText('Name'), { target: { value: 'Corporate Tax' } });
+    expect(screen.getByLabelText('Display order')).toHaveValue('30');
+    await expectNoSeriousViolations(rendered.container);
+    fireEvent.click(screen.getByRole('button', { name: 'Create category' }));
+    expect(await screen.findByText('Category created.')).toBeInTheDocument();
+    const create = recorded.find(
+      (r) => r.method === 'POST' && r.url === '/api/v1/service-categories',
+    );
+    expect(create?.body).toEqual({ name: 'Corporate Tax', description: '', sortOrder: 30 });
+  });
+
+  it('shows which services use each workflow (TD-311)', async () => {
+    mockApi('manager');
+    at('/workflows');
+    render(<App />);
+    expect(await screen.findByText('Individual return')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Used by' })).toBeInTheDocument();
   });
 
   it('shows draft validation issues and blocks publishing until they are fixed', async () => {

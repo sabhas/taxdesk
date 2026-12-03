@@ -13,6 +13,7 @@ import {
   type TestHarness,
 } from '../testing/harness.js';
 import type { UserRecord } from '../domain/auth/types.js';
+import { INCOME_TAX_CATEGORY_ID } from '../repositories/in-memory-cases.js';
 
 /**
  * TD-511 combined group invoices: a draft addressed to a group head, lines for
@@ -170,7 +171,8 @@ async function openCase(w: World, client: Record<string, any>): Promise<Record<s
         defaultFeeMinor: 1_500_000,
         defaultDeadlineOffsetDays: 30,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: template.data['id'],
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: template.data['id'],
       },
     });
     service = { id: created.data['id'] as string, versionId };
@@ -183,7 +185,6 @@ async function openCase(w: World, client: Record<string, any>): Promise<Record<s
       clientId: client['id'],
       serviceTypeId: service.id,
       taxYear: 2026,
-      workflowVersionId: service.versionId,
       dueDate: '2026-09-30',
       primaryConsultantUserId: w.users.consultant.id,
       reviewerUserId: null,

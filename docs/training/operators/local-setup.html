@@ -160,13 +160,22 @@ createdb --owner taxdesk taxdesk_development</code></pre>
 
           <h2 id="migrate">5. Apply the database migrations</h2>
           <pre><code>pnpm db:migrate:verify    # checks migration files against the checksum manifest
-pnpm db:migrate           # applies 0001–0010 in order
+pnpm db:migrate           # applies 0001–0014 in order
 pnpm db:migrate:status    # every migration should show as applied</code></pre>
           <p>
             The migrations also seed the five built-in roles and their permissions. Migrations are
             forward-only: never edit one that has been applied anywhere. See
             <code>docs/technical/migrations.md</code>.
           </p>
+          <div class="callout warn">
+            <strong>Migration 0014 needs an empty service catalog</strong>
+            <p>
+              <code>0014_service_categories</code> (TD-311) makes every service's category and
+              workflow required. It stops with "Migration 0014 needs an empty service catalog"
+              if the database already has services. On an older local database, reset it first
+              (<a href="#reset">step 11</a>), then migrate. A fresh database is unaffected.
+            </p>
+          </div>
 
           <h2 id="secrets">6. Local Worker secrets</h2>
           <p>

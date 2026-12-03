@@ -16,6 +16,7 @@ import {
   type TestHarness,
 } from '../testing/harness.js';
 import { seedVerifiedDocumentsForCase } from '../testing/document-fixtures.js';
+import { INCOME_TAX_CATEGORY_ID } from '../repositories/in-memory-cases.js';
 
 let counter = 0;
 const PASSWORD = 'correct horse battery staple';
@@ -145,7 +146,20 @@ async function publishedTemplate(
   return { templateId: created.data['id'] as string, versionId: draftId };
 }
 
+let serviceWorkflowCount = 0;
+
+/** Creates a service; without a `workflowTemplateId` override it publishes a fresh workflow. */
 async function createService(w: World, overrides: Record<string, unknown> = {}) {
+  serviceWorkflowCount += 1;
+  const workflowTemplateId =
+    overrides['workflowTemplateId'] ??
+    (
+      await publishedTemplate(
+        w,
+        STARTER_WORKFLOW_DEFINITION,
+        `Service workflow ${String(serviceWorkflowCount)}`,
+      )
+    ).templateId;
   const result = await w.call('/api/v1/service-types', {
     as: 'manager',
     method: 'POST',
@@ -154,8 +168,9 @@ async function createService(w: World, overrides: Record<string, unknown> = {}) 
       defaultFeeMinor: 1_500_000,
       defaultDeadlineOffsetDays: 30,
       duplicateCasePolicy: 'warn',
-      defaultWorkflowTemplateId: null,
+      categoryId: INCOME_TAX_CATEGORY_ID,
       ...overrides,
+      workflowTemplateId,
     },
   });
   expect(result.status).toBe(201);
@@ -164,7 +179,7 @@ async function createService(w: World, overrides: Record<string, unknown> = {}) 
 
 async function setup(w: World) {
   const template = await publishedTemplate(w);
-  const service = await createService(w, { defaultWorkflowTemplateId: template.templateId });
+  const service = await createService(w, { workflowTemplateId: template.templateId });
   const client = await createClient(w);
   return { template, service, client };
 }
@@ -178,7 +193,6 @@ function caseBody(
     clientId: fixture.client['id'],
     serviceTypeId: fixture.service['id'],
     taxYear: 2026,
-    workflowVersionId: fixture.template.versionId,
     dueDate: '2026-09-30',
     primaryConsultantUserId: w.ids.consultant,
     reviewerUserId: w.ids.consultant2,
@@ -272,7 +286,8 @@ describe('service types (TD-301)', () => {
       defaultFeeMinor: 2_000_000,
       defaultDeadlineOffsetDays: 45,
       duplicateCasePolicy: 'block',
-      defaultWorkflowTemplateId: null,
+      categoryId: INCOME_TAX_CATEGORY_ID,
+      workflowTemplateId: (service['workflowTemplate'] as { id: string }).id,
     };
     const edited = await w.call(`/api/v1/service-types/${id}`, {
       as: 'manager',
@@ -321,7 +336,8 @@ describe('service types (TD-301)', () => {
 
   it('rejects duplicate active names and non-manager writes', async () => {
     const w = await world();
-    await createService(w);
+    const existing = await createService(w);
+    const workflowTemplateId = (existing['workflowTemplate'] as { id: string }).id;
     const duplicate = await w.call('/api/v1/service-types', {
       as: 'manager',
       method: 'POST',
@@ -330,7 +346,8 @@ describe('service types (TD-301)', () => {
         defaultFeeMinor: 0,
         defaultDeadlineOffsetDays: 0,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: null,
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId,
       },
     });
     expect(duplicate.status).toBe(409);
@@ -344,7 +361,8 @@ describe('service types (TD-301)', () => {
           defaultFeeMinor: 0,
           defaultDeadlineOffsetDays: 0,
           duplicateCasePolicy: 'warn',
-          defaultWorkflowTemplateId: null,
+          categoryId: INCOME_TAX_CATEGORY_ID,
+          workflowTemplateId,
         },
       });
       expect(denied.status, role).toBe(403);
@@ -357,7 +375,8 @@ describe('service types (TD-301)', () => {
         defaultFeeMinor: 10.5,
         defaultDeadlineOffsetDays: 0,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: null,
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId,
       },
     });
     expect(fractional.status).toBe(400);
@@ -377,7 +396,8 @@ describe('service types (TD-301)', () => {
         defaultFeeMinor: 9_900_000,
         defaultDeadlineOffsetDays: 10,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: null,
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: fixture.template.templateId,
       },
     });
     const reread = await w.call(`/api/v1/cases/${taxCase['id'] as string}`, { as: 'manager' });
@@ -386,6 +406,363 @@ describe('service types (TD-301)', () => {
       name: 'Individual income tax return',
       feeMinor: 1_500_000,
     });
+  });
+});
+
+const SALES_TAX_CATEGORY_ID = '019ab3f0-0000-7000-8000-000000000002';
+
+describe('service categories and service-owned workflows (TD-311)', () => {
+  it('seeds the four categories in display order and lets case staff read them', async () => {
+    const w = await world();
+    const list = await w.call('/api/v1/service-categories', { as: 'consultant' });
+    expect(list.status).toBe(200);
+    expect(
+      (list.data['serviceCategories'] as { name: string }[]).map((category) => category.name),
+    ).toEqual(['Income Tax', 'Sales Tax', 'Sales Tax on Services', 'Agri. Income Tax']);
+  });
+
+  it('lets a manager create, edit, reorder, archive, and restore a category', async () => {
+    const w = await world();
+    const created = await w.call('/api/v1/service-categories', {
+      as: 'manager',
+      method: 'POST',
+      body: { name: 'Corporate Tax', sortOrder: 50 },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data).toMatchObject({
+      name: 'Corporate Tax',
+      description: '',
+      sortOrder: 50,
+      activeServiceCount: 0,
+      state: 'active',
+      version: 1,
+    });
+    const id = created.data['id'] as string;
+    const body = { name: 'Corporate Tax', description: 'Companies', sortOrder: 5 };
+    const noIfMatch = await w.call(`/api/v1/service-categories/${id}`, {
+      as: 'manager',
+      method: 'PATCH',
+      body,
+    });
+    expect(noIfMatch.status).toBe(428);
+    const edited = await w.call(`/api/v1/service-categories/${id}`, {
+      as: 'manager',
+      method: 'PATCH',
+      body,
+      ifMatch: 1,
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.etag).toBe('"2"');
+    const stale = await w.call(`/api/v1/service-categories/${id}`, {
+      as: 'manager',
+      method: 'PATCH',
+      body,
+      ifMatch: 1,
+    });
+    expect(stale.status).toBe(412);
+    const ordered = await w.call('/api/v1/service-categories', { as: 'manager' });
+    expect((ordered.data['serviceCategories'] as { name: string }[])[0]?.name).toBe(
+      'Corporate Tax',
+    );
+
+    const archived = await w.call(`/api/v1/service-categories/${id}/archive`, {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: 2,
+    });
+    expect(archived.data['state']).toBe('archived');
+    const active = await w.call('/api/v1/service-categories', { as: 'manager' });
+    expect(active.data['serviceCategories']).toHaveLength(4);
+    const restored = await w.call(`/api/v1/service-categories/${id}/restore`, {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: 3,
+    });
+    expect(restored.data['state']).toBe('active');
+
+    const actions = w.harness.state.auditEvents
+      .filter((event) => event.entityId === id)
+      .map((event) => event.action);
+    expect(actions).toEqual([
+      'service_category.created',
+      'service_category.updated',
+      'service_category.archived',
+      'service_category.restored',
+    ]);
+  });
+
+  it('rejects duplicate active names, invalid input, and non-manager writes', async () => {
+    const w = await world();
+    const duplicate = await w.call('/api/v1/service-categories', {
+      as: 'manager',
+      method: 'POST',
+      body: { name: 'income tax', sortOrder: 1 },
+    });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.data['code']).toBe('SERVICE_CATEGORY_NAME_EXISTS');
+    const invalid = await w.call('/api/v1/service-categories', {
+      as: 'manager',
+      method: 'POST',
+      body: { name: ' ', sortOrder: -1 },
+    });
+    expect(invalid.status).toBe(400);
+    for (const role of ['consultant', 'billing', 'read_only'] as const) {
+      const denied = await w.call('/api/v1/service-categories', {
+        as: role,
+        method: 'POST',
+        body: { name: 'Other', sortOrder: 1 },
+      });
+      expect(denied.status, role).toBe(403);
+      const archive = await w.call(`/api/v1/service-categories/${SALES_TAX_CATEGORY_ID}/archive`, {
+        as: role,
+        method: 'POST',
+        ifMatch: 1,
+      });
+      expect(archive.status, role).toBe(403);
+    }
+    const missing = await w.call('/api/v1/service-categories/not-a-uuid', { as: 'manager' });
+    expect(missing.status).toBe(404);
+  });
+
+  it('refuses to archive a category while it has active services', async () => {
+    const w = await world();
+    const service = await createService(w);
+    const blocked = await w.call(`/api/v1/service-categories/${INCOME_TAX_CATEGORY_ID}/archive`, {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: 1,
+    });
+    expect(blocked.status).toBe(409);
+    expect(blocked.data['code']).toBe('SERVICE_CATEGORY_IN_USE');
+    expect(blocked.data['detail']).toContain('1 active service');
+    const counted = await w.call(`/api/v1/service-categories/${INCOME_TAX_CATEGORY_ID}`, {
+      as: 'manager',
+    });
+    expect(counted.data['activeServiceCount']).toBe(1);
+
+    await w.call(`/api/v1/service-types/${service['id'] as string}/archive`, {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: 1,
+    });
+    const archived = await w.call(`/api/v1/service-categories/${INCOME_TAX_CATEGORY_ID}/archive`, {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: 1,
+    });
+    expect(archived.status).toBe(200);
+    // An archived service in an archived category cannot be restored until the category is.
+    const restore = await w.call(`/api/v1/service-types/${service['id'] as string}/restore`, {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: 2,
+    });
+    expect(restore.status).toBe(409);
+    expect(restore.data['code']).toBe('SERVICE_CATEGORY_ARCHIVED');
+    // Nor can a new service be placed in it.
+    const workflow = (service['workflowTemplate'] as { id: string }).id;
+    const create = await w.call('/api/v1/service-types', {
+      as: 'manager',
+      method: 'POST',
+      body: {
+        name: 'New service',
+        defaultFeeMinor: 0,
+        defaultDeadlineOffsetDays: 0,
+        duplicateCasePolicy: 'warn',
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: workflow,
+      },
+    });
+    expect(create.status).toBe(409);
+    expect(create.data['code']).toBe('SERVICE_CATEGORY_ARCHIVED');
+  });
+
+  it('requires a category and a workflow with a published version on every service', async () => {
+    const w = await world();
+    const base = {
+      name: 'Sales tax return',
+      defaultFeeMinor: 0,
+      defaultDeadlineOffsetDays: 0,
+      duplicateCasePolicy: 'warn',
+    };
+    const template = await publishedTemplate(w);
+    const missing = await w.call('/api/v1/service-types', {
+      as: 'manager',
+      method: 'POST',
+      body: { ...base, categoryId: '', workflowTemplateId: null },
+    });
+    expect(missing.status).toBe(400);
+    const fields = (missing.data['errors'] as { field: string }[]).map((error) => error.field);
+    expect(fields).toEqual(expect.arrayContaining(['categoryId', 'workflowTemplateId']));
+
+    const unpublished = await w.call('/api/v1/workflow-templates', {
+      as: 'manager',
+      method: 'POST',
+      body: { name: 'Draft only', definition: STARTER_WORKFLOW_DEFINITION },
+    });
+    const draftOnly = await w.call('/api/v1/service-types', {
+      as: 'manager',
+      method: 'POST',
+      body: {
+        ...base,
+        categoryId: SALES_TAX_CATEGORY_ID,
+        workflowTemplateId: unpublished.data['id'],
+      },
+    });
+    expect(draftOnly.status).toBe(409);
+    expect(draftOnly.data['code']).toBe('WORKFLOW_VERSION_NOT_PUBLISHED');
+
+    const unknownCategory = await w.call('/api/v1/service-types', {
+      as: 'manager',
+      method: 'POST',
+      body: {
+        ...base,
+        categoryId: '019ab3f0-0000-7000-8000-0000000000ff',
+        workflowTemplateId: template.templateId,
+      },
+    });
+    expect(unknownCategory.status).toBe(400);
+
+    const created = await w.call('/api/v1/service-types', {
+      as: 'manager',
+      method: 'POST',
+      body: { ...base, categoryId: SALES_TAX_CATEGORY_ID, workflowTemplateId: template.templateId },
+    });
+    expect(created.status).toBe(201);
+    expect(created.data['category']).toEqual({
+      id: SALES_TAX_CATEGORY_ID,
+      name: 'Sales Tax',
+      sortOrder: 20,
+    });
+    expect(created.data['workflowTemplate']).toEqual({
+      id: template.templateId,
+      name: 'Annual return',
+      publishedVersionNumber: 1,
+    });
+  });
+
+  it('lets one workflow serve many services and shows them under "used by"', async () => {
+    const w = await world();
+    const template = await publishedTemplate(w);
+    const first = await createService(w, { workflowTemplateId: template.templateId });
+    const second = await createService(w, {
+      name: 'Sales tax return',
+      categoryId: SALES_TAX_CATEGORY_ID,
+      workflowTemplateId: template.templateId,
+    });
+    const read = await w.call(`/api/v1/workflow-templates/${template.templateId}`, {
+      as: 'manager',
+    });
+    expect(read.data['usedBy']).toEqual(
+      expect.arrayContaining([
+        { id: first['id'], name: first['name'], archived: false },
+        { id: second['id'], name: 'Sales tax return', archived: false },
+      ]),
+    );
+    const list = await w.call('/api/v1/workflow-templates', { as: 'manager' });
+    const summary = (list.data['templates'] as { id: string; usedBy: unknown[] }[]).find(
+      (candidate) => candidate.id === template.templateId,
+    );
+    expect(summary?.usedBy).toHaveLength(2);
+  });
+
+  it('applies a changed category or workflow only to cases opened afterwards, with audit', async () => {
+    const w = await world();
+    const fixture = await setup(w);
+    const before = await openCase(w, fixture);
+    const other = await publishedTemplate(w, STARTER_WORKFLOW_DEFINITION, 'Other workflow');
+    const changed = await w.call(`/api/v1/service-types/${fixture.service['id'] as string}`, {
+      as: 'manager',
+      method: 'PATCH',
+      ifMatch: 1,
+      body: {
+        name: fixture.service['name'],
+        description: '',
+        defaultFeeMinor: fixture.service['defaultFeeMinor'],
+        defaultDeadlineOffsetDays: 30,
+        duplicateCasePolicy: 'warn',
+        categoryId: SALES_TAX_CATEGORY_ID,
+        workflowTemplateId: other.templateId,
+      },
+    });
+    expect(changed.status).toBe(200);
+    const audit = w.harness.state.auditEvents.find(
+      (event) =>
+        event.entityId === fixture.service['id'] && event.action === 'service_type.updated',
+    );
+    expect(audit?.metadata).toMatchObject({
+      changedFields: 'categoryId,workflowTemplateId',
+      previousCategoryId: INCOME_TAX_CATEGORY_ID,
+      categoryId: SALES_TAX_CATEGORY_ID,
+      previousWorkflowTemplateId: fixture.template.templateId,
+      workflowTemplateId: other.templateId,
+    });
+    const after = await openCase(w, fixture, { taxYear: 2025 });
+    expect(after['workflow']).toMatchObject({ templateId: other.templateId });
+    const reread = await w.call(`/api/v1/cases/${before['id'] as string}`, { as: 'manager' });
+    expect(reread.data['workflow']).toMatchObject({ templateId: fixture.template.templateId });
+  });
+
+  it('filters cases and case reports by the service’s current category', async () => {
+    const w = await world();
+    const fixture = await setup(w);
+    await openCase(w, fixture);
+    const salesService = await createService(w, {
+      name: 'Sales tax return',
+      categoryId: SALES_TAX_CATEGORY_ID,
+    });
+    await openCase(w, { ...fixture, service: salesService });
+
+    const income = await w.call(`/api/v1/cases?category=${INCOME_TAX_CATEGORY_ID}`, {
+      as: 'manager',
+    });
+    expect(income.data['total']).toBe(1);
+    expect(income.data['cases'][0].serviceName).toBe('Individual income tax return');
+    const empty = await w.call('/api/v1/cases?category=019ab3f0-0000-7000-8000-000000000004', {
+      as: 'manager',
+    });
+    expect(empty.data['total']).toBe(0);
+    const report = await w.call(`/api/v1/reports/cases?category=${SALES_TAX_CATEGORY_ID}`, {
+      as: 'manager',
+    });
+    expect(report.status).toBe(200);
+    expect(report.data['total']).toBe(1);
+    const workload = await w.call(`/api/v1/reports/workload?category=${SALES_TAX_CATEGORY_ID}`, {
+      as: 'manager',
+    });
+    expect(workload.status).toBe(200);
+    // Both cases belong to the consultant; only the Sales Tax one is counted.
+    const consultantRow = (
+      workload.data['rows'] as { userId: string | null; open: { count: number; href: string } }[]
+    ).find((row) => row.userId === w.ids.consultant);
+    expect(consultantRow?.open.count).toBe(1);
+    expect(consultantRow?.open.href).toContain(`category=${SALES_TAX_CATEGORY_ID}`);
+    const unfiltered = await w.call('/api/v1/reports/workload', { as: 'manager' });
+    expect(
+      (unfiltered.data['rows'] as { userId: string | null; open: { count: number } }[]).find(
+        (row) => row.userId === w.ids.consultant,
+      )?.open.count,
+    ).toBe(2);
+
+    // Moving the service moves its existing cases in the filters.
+    await w.call(`/api/v1/service-types/${salesService['id'] as string}`, {
+      as: 'manager',
+      method: 'PATCH',
+      ifMatch: 1,
+      body: {
+        name: 'Sales tax return',
+        description: '',
+        defaultFeeMinor: salesService['defaultFeeMinor'],
+        defaultDeadlineOffsetDays: 30,
+        duplicateCasePolicy: 'warn',
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: (salesService['workflowTemplate'] as { id: string }).id,
+      },
+    });
+    const moved = await w.call(`/api/v1/cases?category=${INCOME_TAX_CATEGORY_ID}`, {
+      as: 'manager',
+    });
+    expect(moved.data['total']).toBe(2);
   });
 });
 
@@ -592,7 +969,10 @@ describe('creating a tax case (TD-304)', () => {
   it('blocks a duplicate when the service policy says so', async () => {
     const w = await world();
     const template = await publishedTemplate(w);
-    const service = await createService(w, { duplicateCasePolicy: 'block' });
+    const service = await createService(w, {
+      duplicateCasePolicy: 'block',
+      workflowTemplateId: template.templateId,
+    });
     const client = await createClient(w);
     const fixture = { template, service, client };
     await openCase(w, fixture);
@@ -654,9 +1034,15 @@ describe('creating a tax case (TD-304)', () => {
     expect(sameReviewer.status).toBe(400);
   });
 
-  it('refuses draft workflow versions and archived services', async () => {
+  it('follows the service workflow’s latest published version and refuses archived services', async () => {
     const w = await world();
     const fixture = await setup(w);
+    const chooser = await w.call('/api/v1/cases', {
+      as: 'manager',
+      method: 'POST',
+      body: caseBody(w, fixture, { workflowVersionId: fixture.template.versionId }),
+    });
+    expect(chooser.status, 'the request can no longer choose a workflow').toBe(400);
     const draft = await w.call(
       `/api/v1/workflow-templates/${fixture.template.templateId}/versions`,
       {
@@ -664,12 +1050,26 @@ describe('creating a tax case (TD-304)', () => {
         method: 'POST',
       },
     );
-    const usingDraft = await w.call('/api/v1/cases', {
-      as: 'manager',
-      method: 'POST',
-      body: caseBody(w, fixture, { workflowVersionId: draft.data['id'] }),
+    const beforePublish = await openCase(w, fixture);
+    expect(beforePublish['workflow']).toMatchObject({
+      templateId: fixture.template.templateId,
+      versionId: fixture.template.versionId,
+      versionNumber: 1,
     });
-    expect(usingDraft.data['code']).toBe('WORKFLOW_VERSION_NOT_PUBLISHED');
+    const published = await w.call(
+      `/api/v1/workflow-templates/${fixture.template.templateId}/versions/${draft.data['id'] as string}/publish`,
+      { as: 'manager', method: 'POST', ifMatch: 1 },
+    );
+    expect(published.status).toBe(200);
+    const afterPublish = await openCase(w, fixture, { taxYear: 2025 });
+    expect(afterPublish['workflow']).toMatchObject({
+      versionId: draft.data['id'],
+      versionNumber: 2,
+    });
+    const first = await w.call(`/api/v1/cases/${beforePublish['id'] as string}`, {
+      as: 'manager',
+    });
+    expect(first.data['workflow']).toMatchObject({ versionNumber: 1 });
     await w.call(`/api/v1/service-types/${fixture.service['id'] as string}/archive`, {
       as: 'manager',
       method: 'POST',

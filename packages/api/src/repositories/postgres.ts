@@ -18,6 +18,7 @@ import type { PaginatedAuditEvents, Repositories, UnitOfWork } from './ports.js'
 import { createPostgresClientRepository } from './postgres-clients.js';
 import {
   createPostgresCaseRepository,
+  createPostgresServiceCategoryRepository,
   createPostgresServiceTypeRepository,
   createPostgresWorkflowTemplateRepository,
 } from './postgres-cases.js';
@@ -884,6 +885,7 @@ export function createPostgresRepositories(executor: SqlExecutor): Repositories 
     },
     clients: createPostgresClientRepository(executor),
     serviceTypes: createPostgresServiceTypeRepository(executor),
+    serviceCategories: createPostgresServiceCategoryRepository(executor),
     workflowTemplates: createPostgresWorkflowTemplateRepository(executor),
     cases: createPostgresCaseRepository(executor),
     storageConnections: createPostgresStorageConnectionRepository(executor),

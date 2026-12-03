@@ -21,14 +21,20 @@
           <p class="lede">
             Set these up before anyone opens a case. A <strong>workflow</strong> defines the
             statuses and checklist a case follows. A <strong>service</strong> is something the
-            firm sells (for example "Individual income tax return"), with a default fee, deadline,
-            and workflow.
+            firm sells (for example "Individual income tax return"), with a default fee and
+            deadline. Every service belongs to one <strong>category</strong> and has one workflow.
+            One workflow can serve many services. Staff never choose a workflow when they open a
+            case: the case follows its service's workflow.
           </p>
 
           <h2 id="order">Setup order</h2>
           <ol class="steps">
             <li>Create a workflow template and <strong>publish</strong> a version.</li>
-            <li>Create a service that uses that template as its default workflow.</li>
+            <li>
+              Check the categories at the bottom of the <span class="path">Services</span> page.
+              Income Tax, Sales Tax, Sales Tax on Services, and Agri. Income Tax are already there.
+            </li>
+            <li>Create a service in a category and choose that workflow for it.</li>
             <li>Now cases can be opened for that service.</li>
           </ol>
 
@@ -134,9 +140,14 @@
               Once published, a version is frozen. To change it, select
               <span class="ui">Start new draft</span>, edit, and publish a new version. Existing
               cases keep the version, statuses, and checklist they were opened with. Only new
-              cases pick up the new version.
+              cases pick up the new version, for every service that uses the workflow.
             </p>
           </div>
+          <p>
+            The <span class="ui">Used by</span> column on the Workflows page, and the
+            <span class="ui">Used by:</span> line on a template's page, list the services that use
+            the workflow. Check it before you publish a new version.
+          </p>
 
           <h2 id="services">Services</h2>
           <p>
@@ -147,6 +158,7 @@
             <table>
               <tbody>
                 <tr><th>Name, Description</th><td>For example "Individual return".</td></tr>
+                <tr><th>Category</th><td>Required. One of the active categories.</td></tr>
                 <tr><th>Default fee (PKR)</th><td>Pre-fills the first line of an invoice created from a case</td></tr>
                 <tr><th>Default deadline (days)</th><td>A new case's due date = today (firm timezone) + this many days</td></tr>
                 <tr>
@@ -156,15 +168,58 @@
                     year needs a reason. <strong>Block</strong>: it is refused.
                   </td>
                 </tr>
-                <tr><th>Default workflow</th><td>A template with at least one published version</td></tr>
+                <tr>
+                  <th>Workflow</th>
+                  <td>
+                    Required. Only templates with a published version are listed. New cases follow
+                    its latest published version.
+                  </td>
+                </tr>
               </tbody>
             </table>
           </div>
           <p>
             Select <span class="ui">Create service</span> (or <span class="ui">Save service</span>
             when editing). <span class="ui">Archive</span> retires a service. Its cases are kept,
-            and <span class="ui">Restore</span> brings it back. Changing a service's fee or
-            deadline never changes cases already open.
+            and <span class="ui">Restore</span> brings it back. A service in an archived category
+            cannot be restored until the category is restored. Changing a service's fee, deadline,
+            category, or workflow never changes cases already open: a new workflow applies to cases
+            opened afterwards.
+          </p>
+          <p>
+            The Services page lists services under a heading for each category. Use
+            <span class="ui">Show</span> for active, archived, or all services and
+            <span class="ui">Category</span> to see one category.
+          </p>
+
+          <h2 id="categories">Categories</h2>
+          <p>
+            The <span class="ui">Categories</span> section at the bottom of the
+            <span class="path">Services</span> page lists each category with its
+            <span class="ui">Order</span>, number of <span class="ui">Active services</span>, and
+            status.
+          </p>
+          <ul>
+            <li>
+              <span class="ui">New category</span> → <strong>Name</strong>, optional
+              <strong>Description</strong>, and <strong>Display order</strong> (0–9999; lower
+              numbers are listed first) → <span class="ui">Create category</span>.
+            </li>
+            <li>
+              <span class="ui">Edit</span> renames or reorders a category
+              (<span class="ui">Save category</span>).
+            </li>
+            <li>
+              <span class="ui">Archive</span> hides a category from the service form. It is refused
+              while the category has active services ("This category has N active services. Move
+              them to another category or archive them first."). <span class="ui">Restore</span>
+              brings it back.
+            </li>
+          </ul>
+          <p>
+            Categories group the service list when staff open a case, and the Cases and Reports
+            pages can filter by category. The filter follows each service's current category, so
+            moving a service also moves its existing cases in those filters.
           </p>
         </div>
       </main>

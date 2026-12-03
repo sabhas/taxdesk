@@ -793,14 +793,13 @@ async function resolveCase(
   if (client.deletedAt !== null) return errorRow(row, 'client_ref', 'CLIENT_ARCHIVED');
   const service = await context.service(input.service);
   if (service === null) return errorRow(row, 'service', 'SERVICE_NOT_FOUND');
-  const workflow =
-    service.defaultWorkflowTemplateId === null
-      ? null
-      : await context.workflow(service.defaultWorkflowTemplateId);
-  if (workflow === null) return errorRow(row, 'service', 'SERVICE_WITHOUT_WORKFLOW');
-  const statuses = workflow.version.definition.statuses;
+  // Every service owns a workflow with a published version (TD-311).
+  const workflow = await context.workflow(service.workflowTemplateId);
+  const statuses = workflow?.version.definition.statuses ?? [];
   const initial = statuses.find((status) => status.initial);
-  if (initial === undefined) return errorRow(row, 'service', 'SERVICE_WITHOUT_WORKFLOW');
+  if (workflow === null || initial === undefined) {
+    throw new Error(`Service ${service.id} has no usable workflow.`);
+  }
   let status = initial;
   if (input.statusKey !== null) {
     const found = statuses.find((candidate) => candidate.key === input.statusKey);

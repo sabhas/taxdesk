@@ -4,6 +4,8 @@ import {
   CaseListSchema,
   CaseQueueCountsSchema,
   CaseStatusHistorySchema,
+  ServiceCategoryListSchema,
+  ServiceCategorySchema,
   ServiceTypeListSchema,
   ServiceTypeSchema,
   TaxCaseSchema,
@@ -19,6 +21,9 @@ import {
   type CaseUpdateRequest,
   type CaseView,
   type ChecklistAction,
+  type ServiceCategory,
+  type ServiceCategoryCreateRequestInput,
+  type ServiceCategoryList,
   type ServiceType,
   type ServiceTypeCreateRequest,
   type ServiceTypeList,
@@ -85,6 +90,55 @@ export async function setServiceTypeArchived(
   return await apiRequest(
     `/api/v1/service-types/${encodeURIComponent(id)}/${archived ? 'archive' : 'restore'}`,
     ServiceTypeSchema,
+    { method: 'POST', ifMatch: version, sessionScoped: true },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Service categories (TD-311)
+// ---------------------------------------------------------------------------
+
+export async function listServiceCategories(
+  state: 'active' | 'archived' | 'all' = 'active',
+  signal?: AbortSignal,
+): Promise<ServiceCategoryList> {
+  return await apiRequest(
+    `/api/v1/service-categories?state=${state}`,
+    ServiceCategoryListSchema,
+    read(signal),
+  );
+}
+
+export async function createServiceCategory(
+  request: ServiceCategoryCreateRequestInput,
+): Promise<ServiceCategory> {
+  return await apiRequest('/api/v1/service-categories', ServiceCategorySchema, {
+    method: 'POST',
+    body: request,
+    sessionScoped: true,
+  });
+}
+
+export async function updateServiceCategory(
+  id: string,
+  request: { name: string; description: string; sortOrder: number },
+  version: number,
+): Promise<ServiceCategory> {
+  return await apiRequest(
+    `/api/v1/service-categories/${encodeURIComponent(id)}`,
+    ServiceCategorySchema,
+    { method: 'PATCH', body: request, ifMatch: version, sessionScoped: true },
+  );
+}
+
+export async function setServiceCategoryArchived(
+  id: string,
+  archived: boolean,
+  version: number,
+): Promise<ServiceCategory> {
+  return await apiRequest(
+    `/api/v1/service-categories/${encodeURIComponent(id)}/${archived ? 'archive' : 'restore'}`,
+    ServiceCategorySchema,
     { method: 'POST', ifMatch: version, sessionScoped: true },
   );
 }
@@ -171,6 +225,8 @@ export async function publishWorkflowVersion(
 
 export interface CaseFilters {
   readonly service?: string;
+  /** Service category (TD-311), matched through the service's current category. */
+  readonly category?: string;
   readonly status?: string;
   readonly assignee?: string;
   readonly reviewer?: string;

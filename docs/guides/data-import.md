@@ -80,7 +80,7 @@ type, CNIC, or NTN (a different value is an `IDENTIFIER_CHANGED` error).
 | --- | --- | --- |
 | `external_ref` | always | A row already imported is skipped. |
 | `client_ref` | always | A client code (`CL-00001`) or a `clients.v1` external reference that was already committed. The client must not be archived. |
-| `service` | always | The name of an active service, case-insensitive. The service needs a default workflow template with a published version; the case uses its latest published version. |
+| `service` | always | The name of an active service, case-insensitive. The case follows the service's workflow (its latest published version). |
 | `tax_year` | always | 2000–2100. |
 | `due_date` | no | `YYYY-MM-DD`. Defaults to the import date (firm timezone) plus the service's deadline offset. |
 | `status` | no | The key of an **open** status in that workflow (for example `in_preparation`). Defaults to the initial status. Only active work is imported. The case history records the initial status and the move to the imported status. |

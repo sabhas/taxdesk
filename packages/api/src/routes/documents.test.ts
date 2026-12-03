@@ -14,6 +14,7 @@ import {
   type TestHarnessOptions,
 } from '../testing/harness.js';
 import type { UserRecord } from '../domain/auth/types.js';
+import { INCOME_TAX_CATEGORY_ID } from '../repositories/in-memory-cases.js';
 
 const PASSWORD = 'correct horse battery staple';
 const CHUNK = DOCUMENT_LIMITS.chunkBytes;
@@ -161,7 +162,8 @@ async function openCase(w: World, client: Record<string, any>) {
       defaultFeeMinor: 1_500_000,
       defaultDeadlineOffsetDays: 30,
       duplicateCasePolicy: 'warn',
-      defaultWorkflowTemplateId: template.data['id'],
+      categoryId: INCOME_TAX_CATEGORY_ID,
+      workflowTemplateId: template.data['id'],
     },
   });
   expect(service.status).toBe(201);
@@ -172,7 +174,6 @@ async function openCase(w: World, client: Record<string, any>) {
       clientId: client['id'],
       serviceTypeId: service.data['id'],
       taxYear: 2026,
-      workflowVersionId: versionId,
       dueDate: '2026-09-30',
       primaryConsultantUserId: w.ids.consultant,
       reviewerUserId: w.ids.consultant2,

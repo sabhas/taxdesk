@@ -21,7 +21,6 @@ function createRequest(overrides: Record<string, unknown> = {}) {
     clientId: A,
     serviceTypeId: A,
     taxYear: 2026,
-    workflowVersionId: A,
     dueDate: '2026-09-30',
     primaryConsultantUserId: A,
     reviewerUserId: B,
@@ -35,9 +34,13 @@ describe('case contracts', () => {
     expect(() => formatCaseCode(0)).toThrow();
   });
 
-  it('requires client, service, tax year, workflow version, and due date', () => {
+  it('requires client, service, tax year, and due date, and never a workflow (TD-311)', () => {
     expect(CaseCreateRequestSchema.safeParse(createRequest()).success).toBe(true);
-    for (const field of ['clientId', 'serviceTypeId', 'taxYear', 'workflowVersionId', 'dueDate']) {
+    // The service owns the workflow; a request cannot choose one.
+    expect(CaseCreateRequestSchema.safeParse(createRequest({ workflowVersionId: A })).success).toBe(
+      false,
+    );
+    for (const field of ['clientId', 'serviceTypeId', 'taxYear', 'dueDate']) {
       const request = Object.fromEntries(
         Object.entries(createRequest()).filter(([key]) => key !== field),
       );

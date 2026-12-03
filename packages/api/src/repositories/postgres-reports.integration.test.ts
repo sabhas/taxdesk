@@ -16,6 +16,7 @@ import type { Actor } from '../domain/auth/types.js';
 import { matchesCaseFilter } from '../domain/cases/types.js';
 import { JPEG_LOGO, PNG_LOGO } from '../testing/logo-fixtures.js';
 import type { Repositories } from './ports.js';
+import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
 
 /**
  * Epic 6 report queries, audit search, and migration 0009 against PostgreSQL. The suite runs in
@@ -133,7 +134,7 @@ describeWithDatabase('report queries, audit search, and firm settings against Po
       },
     });
     tick();
-    const version = await dependencies.workflowTemplateService.publish({
+    await dependencies.workflowTemplateService.publish({
       actor: owner,
       templateId: template.id,
       versionId: template.draft!.id,
@@ -150,7 +151,8 @@ describeWithDatabase('report queries, audit search, and firm settings against Po
         defaultFeeMinor: 1_000_000,
         defaultDeadlineOffsetDays: 30,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: template.id,
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: template.id,
       },
     });
     tick();
@@ -175,7 +177,6 @@ describeWithDatabase('report queries, audit search, and firm settings against Po
         clientId: clientA,
         serviceTypeId: service.id,
         taxYear: 2025,
-        workflowVersionId: version.id,
         dueDate: '2026-09-30',
         primaryConsultantUserId: owner.userId,
         reviewerUserId: null,

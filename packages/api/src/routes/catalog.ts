@@ -1,5 +1,10 @@
 import { Hono, type Context } from 'hono';
 import {
+  ServiceCategoryCreateRequestSchema,
+  ServiceCategoryListQuerySchema,
+  ServiceCategoryListSchema,
+  ServiceCategorySchema,
+  ServiceCategoryUpdateRequestSchema,
   ServiceTypeCreateRequestSchema,
   ServiceTypeListQuerySchema,
   ServiceTypeListSchema,
@@ -44,6 +49,8 @@ function idParam(c: Context<AppEnv>, name: string, code: AuthErrorCode, what: st
 
 const serviceId = (c: Context<AppEnv>) =>
   idParam(c, 'serviceTypeId', 'SERVICE_TYPE_NOT_FOUND', 'service');
+const categoryId = (c: Context<AppEnv>) =>
+  idParam(c, 'categoryId', 'SERVICE_CATEGORY_NOT_FOUND', 'category');
 const templateId = (c: Context<AppEnv>) =>
   idParam(c, 'templateId', 'WORKFLOW_TEMPLATE_NOT_FOUND', 'workflow template');
 const versionId = (c: Context<AppEnv>) =>
@@ -114,6 +121,74 @@ for (const [action, archived] of [
     });
     setEtag(c, service.version);
     return c.json(ServiceTypeSchema.parse(service));
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Service categories (TD-311)
+// ---------------------------------------------------------------------------
+
+catalogRoutes.get('/service-categories', read(), async (c) => {
+  const parsed = ServiceCategoryListQuerySchema.safeParse(c.req.query());
+  if (!parsed.success) {
+    throw new AuthError(400, 'VALIDATION_FAILED', 'Check the filters.', {
+      errors: [{ field: 'state', message: 'Use active, archived, or all.' }],
+    });
+  }
+  const serviceCategories = await c.get('dependencies').serviceCategoryService.list(parsed.data);
+  c.header('Cache-Control', 'no-store');
+  return c.json(ServiceCategoryListSchema.parse({ serviceCategories }));
+});
+
+catalogRoutes.post('/service-categories', manage(), async (c) => {
+  const request = await parseJsonBody(c, ServiceCategoryCreateRequestSchema);
+  const category = await c.get('dependencies').serviceCategoryService.create({
+    actor: c.get('actor'),
+    request,
+    requestId: c.get('requestId'),
+  });
+  setEtag(c, category.version);
+  return c.json(ServiceCategorySchema.parse(category), 201);
+});
+
+catalogRoutes.get('/service-categories/:categoryId', read(), async (c) => {
+  const category = await c.get('dependencies').serviceCategoryService.get(categoryId(c));
+  setEtag(c, category.version);
+  c.header('Cache-Control', 'no-store');
+  return c.json(ServiceCategorySchema.parse(category));
+});
+
+catalogRoutes.patch('/service-categories/:categoryId', manage(), async (c) => {
+  const id = categoryId(c);
+  const expectedVersion = requireIfMatch(c);
+  const request = await parseJsonBody(c, ServiceCategoryUpdateRequestSchema);
+  const category = await c.get('dependencies').serviceCategoryService.update({
+    actor: c.get('actor'),
+    id,
+    request,
+    expectedVersion,
+    requestId: c.get('requestId'),
+  });
+  setEtag(c, category.version);
+  return c.json(ServiceCategorySchema.parse(category));
+});
+
+for (const [action, archived] of [
+  ['archive', true],
+  ['restore', false],
+] as const) {
+  catalogRoutes.post(`/service-categories/:categoryId/${action}`, manage(), async (c) => {
+    const id = categoryId(c);
+    const expectedVersion = requireIfMatch(c);
+    const category = await c.get('dependencies').serviceCategoryService.setArchived({
+      actor: c.get('actor'),
+      id,
+      archived,
+      expectedVersion,
+      requestId: c.get('requestId'),
+    });
+    setEtag(c, category.version);
+    return c.json(ServiceCategorySchema.parse(category));
   });
 }
 

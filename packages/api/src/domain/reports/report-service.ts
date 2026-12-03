@@ -235,6 +235,7 @@ export class ReportService {
       view,
       {
         ...(query.service === undefined ? {} : { service: query.service }),
+        ...(query.category === undefined ? {} : { category: query.category }),
         ...(query.status === undefined ? {} : { status: query.status }),
         ...(query.assignee === undefined ? {} : { assignee: query.assignee }),
         ...(query.taxYear === undefined ? {} : { taxYear: query.taxYear }),
@@ -321,15 +322,17 @@ export class ReportService {
     actor: Actor,
     userId: string,
     displayName: string,
-    query: Pick<WorkloadReportQuery, 'service' | 'taxYear'>,
+    query: Pick<WorkloadReportQuery, 'service' | 'category' | 'taxYear'>,
     range: { from?: string; to?: string } = {},
   ): Promise<WorkloadRow> {
     const base = {
       ...(query.service === undefined ? {} : { service: query.service }),
+      ...(query.category === undefined ? {} : { category: query.category }),
       ...(query.taxYear === undefined ? {} : { taxYear: query.taxYear }),
     };
     const links = {
       ...(query.service === undefined ? {} : { service: query.service }),
+      ...(query.category === undefined ? {} : { category: query.category }),
       ...(query.taxYear === undefined ? {} : { taxYear: String(query.taxYear) }),
     };
     const dates = {

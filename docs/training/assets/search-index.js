@@ -56,7 +56,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "How TaxDesk fits together",
   "url": "operators/architecture.html",
   "track": "Operators",
-  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web /api/* /health packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0010 packages/platform ops:* packages/test-utils packages/onedrive-spike taxdesk-api wrangler dev taxdesk-api-staging taxdesk-api-production taxdesk-web-staging staging taxdesk-web-production main packages/api/.dev.vars wrangler secret put --env staging wrangler secret put --env production 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
+  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web /api/* /health packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0014 packages/platform ops:* packages/test-utils packages/onedrive-spike taxdesk-api wrangler dev taxdesk-api-staging taxdesk-api-production taxdesk-web-staging staging taxdesk-web-production main packages/api/.dev.vars wrangler secret put --env staging wrangler secret put --env production 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
   "sections": [
    [
     "one-firm",
@@ -176,7 +176,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Local development setup",
   "url": "operators/local-setup.html",
   "track": "Operators",
-  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml development db:migrate auth:* ops:* DATABASE_URL CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets .wrangler/ _test pg_dump",
+  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml development db:migrate auth:* ops:* DATABASE_URL CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 0014_service_categories 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets .wrangler/ _test pg_dump",
   "sections": [
    [
     "prerequisites",
@@ -296,7 +296,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Staging environment",
   "url": "operators/staging.html",
   "track": "Operators",
-  "keywords": "Staging is a full copy of production that only ever holds synthetic data. You use it to demonstrate stories, to run UAT, and to rehearse migrations and restores. main deploy-staging.yml docs/guides/staging-deployment.md ci:db-posture [env.staging] 0002 0010 pnpm exec wrangler login pnpm exec wrangler whoami taxdesk_staging CREATEDB CREATEROLE [[env.staging.hyperdrive]] packages/api/wrangler.toml pnpm ci:config-posture permission denied for schema public pnpm deploy:api:staging [env.staging.vars] TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID APP_PUBLIC_URL staging [env.preview] taxdesk-api-staging pnpm deploy:web:staging https://staging.taxdesk-web-staging.pages.dev DATABASE_URL=\"…staging…\" pnpm auth:bootstrap GET /health Cache-Control: no-store requestId pnpm exec wrangler tail taxdesk-api-staging /health",
+  "keywords": "Staging is a full copy of production that only ever holds synthetic data. You use it to demonstrate stories, to run UAT, and to rehearse migrations and restores. main deploy-staging.yml docs/guides/staging-deployment.md ci:db-posture [env.staging] 0002 0014 pnpm exec wrangler login pnpm exec wrangler whoami taxdesk_staging CREATEDB CREATEROLE [[env.staging.hyperdrive]] packages/api/wrangler.toml pnpm ci:config-posture permission denied for schema public public pnpm db:migrate pnpm auth:bootstrap pnpm ci:db-posture pnpm deploy:api:staging [env.staging.vars] TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID APP_PUBLIC_URL staging [env.preview] taxdesk-api-staging pnpm deploy:web:staging https://staging.taxdesk-web-staging.pages.dev DATABASE_URL=\"…staging…\" pnpm auth:bootstrap GET /health Cache-Control: no-store requestId pnpm exec wrangler tail taxdesk-api-staging /health",
   "sections": [
    [
     "current-state",
@@ -754,7 +754,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Services and workflows",
   "url": "staff/services-workflows.html",
   "track": "Staff",
-  "keywords": "Set these up before anyone opens a case. A workflow defines the statuses and checklist a case follows. A service is something the firm sells (for example \"Individual income tax return\"), with a default fee, deadline, and workflow. in_review",
+  "keywords": "Set these up before anyone opens a case. A workflow defines the statuses and checklist a case follows. A service is something the firm sells (for example \"Individual income tax return\"), with a default fee and deadline. Every service belongs to one category and has one workflow. One workflow can serve many services. Staff never choose a workflow when they open a case: the case follows its service's workflow. in_review",
   "sections": [
    [
     "order",
@@ -775,6 +775,10 @@ window.TAXDESK_GUIDE_INDEX = [
    [
     "services",
     "Services"
+   ],
+   [
+    "categories",
+    "Categories"
    ]
   ]
  },

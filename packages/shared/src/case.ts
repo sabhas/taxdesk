@@ -112,7 +112,6 @@ export const CaseCreateRequestSchema = z
     clientId: UuidV7Schema,
     serviceTypeId: UuidV7Schema,
     taxYear: TaxYearSchema,
-    workflowVersionId: UuidV7Schema,
     dueDate: IsoDateSchema,
     /** `null` places the case in the unassigned queue (requires `cases.assign`). */
     primaryConsultantUserId: UuidV7Schema.nullable(),
@@ -395,6 +394,8 @@ export type CaseView = z.infer<typeof CaseViewSchema>;
 /** Filters shared by the list and the queue counts, so both use one query. */
 const caseFilterFields = {
   service: UuidSchema.optional(),
+  /** Service category, matched through each case's service's current category (TD-311). */
+  category: UuidSchema.optional(),
   status: WorkflowKeySchema.optional(),
   /** Primary consultant user ID. Use the `unassigned` view for cases without one. */
   assignee: UuidSchema.optional(),

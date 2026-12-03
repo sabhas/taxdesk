@@ -1,6 +1,7 @@
 /* eslint-disable @typescript-eslint/require-await -- in-memory fakes implement async repository ports synchronously */
 import type { ClientRecord } from '../domain/clients/types.js';
 import type {
+  ServiceCategoryRecord,
   ServiceTypeRecord,
   WorkflowTemplateRecord,
   WorkflowVersionRecord,
@@ -13,14 +14,17 @@ import {
   type TaxCaseRecord,
 } from '../domain/cases/types.js';
 import {
+  CategoryInUseError,
   DraftExistsError,
   DuplicateNameError,
   type CaseRepository,
+  type ServiceCategoryRepository,
   type ServiceTypeRepository,
   type WorkflowTemplateRepository,
 } from './ports.js';
 
 export interface InMemoryCaseState {
+  serviceCategories: Map<string, ServiceCategoryRecord>;
   serviceTypes: Map<string, ServiceTypeRecord>;
   workflowTemplates: Map<string, WorkflowTemplateRecord>;
   workflowVersions: Map<string, WorkflowVersionRecord>;
@@ -30,8 +34,39 @@ export interface InMemoryCaseState {
   caseSequence: number;
 }
 
+/** The categories migration 0014 seeds, with the same IDs and order. */
+export const SEEDED_SERVICE_CATEGORIES: readonly {
+  readonly id: string;
+  readonly name: string;
+  readonly sortOrder: number;
+}[] = [
+  { id: '019ab3f0-0000-7000-8000-000000000001', name: 'Income Tax', sortOrder: 10 },
+  { id: '019ab3f0-0000-7000-8000-000000000002', name: 'Sales Tax', sortOrder: 20 },
+  { id: '019ab3f0-0000-7000-8000-000000000003', name: 'Sales Tax on Services', sortOrder: 30 },
+  { id: '019ab3f0-0000-7000-8000-000000000004', name: 'Agri. Income Tax', sortOrder: 40 },
+];
+
+/** The seeded "Income Tax" category, for tests that need any active category. */
+export const INCOME_TAX_CATEGORY_ID = '019ab3f0-0000-7000-8000-000000000001';
+
+const SEEDED_AT = '2026-11-24T00:00:00.000Z';
+
 export function createInMemoryCaseState(): InMemoryCaseState {
   return {
+    serviceCategories: new Map(
+      SEEDED_SERVICE_CATEGORIES.map((category) => [
+        category.id,
+        {
+          ...category,
+          description: '',
+          createdBy: null,
+          deletedAt: null,
+          createdAt: SEEDED_AT,
+          updatedAt: SEEDED_AT,
+          version: 1,
+        },
+      ]),
+    ),
     serviceTypes: new Map(),
     workflowTemplates: new Map(),
     workflowVersions: new Map(),
@@ -101,6 +136,95 @@ export function createInMemoryServiceTypeRepository(
     update: async (input) => write(input.id, input.expectedVersion, input.at, input.changes),
     setArchived: async (input) =>
       write(input.id, input.expectedVersion, input.at, { deletedAt: input.archivedAt }),
+  };
+}
+
+const bySortOrder = (left: ServiceCategoryRecord, right: ServiceCategoryRecord) =>
+  left.sortOrder === right.sortOrder ? byName(left, right) : left.sortOrder - right.sortOrder;
+
+export function createInMemoryServiceCategoryRepository(
+  state: InMemoryCaseState,
+): ServiceCategoryRepository {
+  const activeServices = (categoryId: string): number =>
+    [...state.serviceTypes.values()].filter(
+      (service) => service.categoryId === categoryId && service.deletedAt === null,
+    ).length;
+  const assertUniqueName = (candidate: ServiceCategoryRecord): void => {
+    if (candidate.deletedAt !== null) {
+      return;
+    }
+    for (const existing of state.serviceCategories.values()) {
+      if (
+        existing.id !== candidate.id &&
+        existing.deletedAt === null &&
+        existing.name.toLowerCase() === candidate.name.toLowerCase()
+      ) {
+        throw new DuplicateNameError();
+      }
+    }
+  };
+  const write = (
+    id: string,
+    expectedVersion: number,
+    at: string,
+    patch: Partial<ServiceCategoryRecord>,
+  ): ServiceCategoryRecord | null => {
+    const current = state.serviceCategories.get(id);
+    if (current?.version !== expectedVersion) {
+      return null;
+    }
+    const next: ServiceCategoryRecord = {
+      ...current,
+      ...patch,
+      updatedAt: at,
+      version: current.version + 1,
+    };
+    assertUniqueName(next);
+    state.serviceCategories.set(id, next);
+    return { ...next };
+  };
+  const find = (id: string): ServiceCategoryRecord | null => {
+    const record = state.serviceCategories.get(id);
+    return record === undefined ? null : { ...record };
+  };
+  return {
+    create: async (record) => {
+      assertUniqueName(record);
+      state.serviceCategories.set(record.id, { ...record });
+    },
+    findById: async (id) => find(id),
+    lockById: async (id) => find(id),
+    list: async (filter) =>
+      [...state.serviceCategories.values()]
+        .filter(
+          (record) => filter === 'all' || (filter === 'active') === (record.deletedAt === null),
+        )
+        .sort(bySortOrder)
+        .map((record) => ({ ...record })),
+    activeServiceCounts: async () => {
+      const counts = new Map<string, number>();
+      for (const service of state.serviceTypes.values()) {
+        if (service.deletedAt === null) {
+          counts.set(service.categoryId, (counts.get(service.categoryId) ?? 0) + 1);
+        }
+      }
+      return counts;
+    },
+    update: async (input) => write(input.id, input.expectedVersion, input.at, input.changes),
+    setArchived: async (input) => {
+      const current = state.serviceCategories.get(input.id);
+      if (
+        input.archivedAt !== null &&
+        current?.deletedAt === null &&
+        current.version === input.expectedVersion
+      ) {
+        const count = activeServices(input.id);
+        if (count > 0) {
+          throw new CategoryInUseError(count);
+        }
+      }
+      return write(input.id, input.expectedVersion, input.at, { deletedAt: input.archivedAt });
+    },
   };
 }
 
@@ -194,6 +318,12 @@ export function createInMemoryWorkflowTemplateRepository(
     findVersion: async (id) => {
       const record = state.workflowVersions.get(id);
       return record === undefined ? null : copyVersion(record);
+    },
+    findLatestPublishedVersion: async (templateId) => {
+      const latest = [...state.workflowVersions.values()]
+        .filter((record) => record.templateId === templateId && record.state === 'published')
+        .sort((left, right) => right.versionNumber - left.versionNumber)[0];
+      return latest === undefined ? null : copyVersion(latest);
     },
     createVersion: async (record) => {
       insertVersion(record);

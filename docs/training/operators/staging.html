@@ -39,7 +39,7 @@
             <li>The Hyperdrive ID is committed in <code>[env.staging]</code>.</li>
             <li>
               Still to configure before the Epic 1–7 features work there: the secrets listed under
-              <a href="#feature-config">step 6</a>, migrations <code>0002</code>–<code>0010</code>,
+              <a href="#feature-config">step 6</a>, migrations <code>0002</code>–<code>0014</code>,
               a Microsoft app registration, and the backup secrets and R2 bucket.
             </li>
           </ul>
@@ -76,6 +76,18 @@ DATABASE_URL="…same…" pnpm ci:db-posture</code></pre>
               The first migration needs permission to create tables. If it fails with
               <code>permission denied for schema public</code>, grant the schema permissions or run
               that first migration as the owner role.
+              <p>
+                <strong>Migration 0014 (TD-311) needs an empty service catalog.</strong> It stops
+                with "Migration 0014 needs an empty service catalog" if staging already has
+                services. Staging holds synthetic data only, so reset it before applying
+                <code>0014</code>: take a recovery snapshot, drop and recreate the
+                <code>public</code> schema as the owner role, run <code>pnpm db:migrate</code>
+                and <code>pnpm auth:bootstrap</code>, grant the application role its schema
+                permissions again and confirm <code>pnpm ci:db-posture</code> passes, then
+                recreate the training workflow and
+                services (<a href="../testing/training-data.html">training data</a>). Never
+                do this against production.
+              </p>
             </li>
             <li>
               <strong>Deploy the API.</strong> Run <code>pnpm deploy:api:staging</code> and check

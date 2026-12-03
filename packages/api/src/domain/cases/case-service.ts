@@ -337,6 +337,17 @@ export class CaseService {
   // Queues (TD-308)
   // -------------------------------------------------------------------------
 
+  /**
+   * Services currently in a category (active and archived), so the category
+   * filter follows each case's service's current category (TD-311).
+   */
+  private async serviceIdsInCategory(categoryId: string): Promise<string[]> {
+    const services = await this.repositories.serviceTypes.list('all');
+    return services
+      .filter((service) => service.categoryId === categoryId)
+      .map((service) => service.id);
+  }
+
   private async queryFilter(
     actor: Actor,
     view: CaseQueryFilter['view'],
@@ -348,6 +359,8 @@ export class CaseService {
       actorUserId: actor.userId,
       restrictToAssignedUserId: readsAllCases(actor) ? null : actor.userId,
       serviceTypeId: query.service ?? null,
+      categoryServiceTypeIds:
+        query.category === undefined ? null : await this.serviceIdsInCategory(query.category),
       statusKey: query.status ?? null,
       primaryConsultantUserId: query.assignee ?? null,
       reviewerUserId: query.reviewer ?? null,
@@ -471,24 +484,16 @@ export class CaseService {
         errors: [{ field: 'serviceTypeId', message: 'Choose an active service.' }],
       });
     }
-    const version = await this.repositories.workflowTemplates.findVersion(
-      request.workflowVersionId,
-    );
-    if (version === null) {
-      throw validation('workflowVersionId', 'Choose an existing workflow version.');
-    }
-    if (version.state !== 'published') {
-      throw new AuthError(
-        409,
-        'WORKFLOW_VERSION_NOT_PUBLISHED',
-        'Only a published workflow version can be used for a case.',
-        { errors: [{ field: 'workflowVersionId', message: 'Choose a published version.' }] },
-      );
-    }
-    const template = await this.repositories.workflowTemplates.findTemplate(version.templateId);
-    const initial = version.definition.statuses.find((status) => status.initial);
-    if (template === null || initial === undefined) {
-      throw validation('workflowVersionId', 'Choose a valid workflow version.');
+    // The service owns the workflow (TD-311): the case follows the latest
+    // published version of the service's template and snapshots it.
+    const [template, version] = await Promise.all([
+      this.repositories.workflowTemplates.findTemplate(service.workflowTemplateId),
+      this.repositories.workflowTemplates.findLatestPublishedVersion(service.workflowTemplateId),
+    ]);
+    const initial = version?.definition.statuses.find((status) => status.initial);
+    if (template === null || version === null || initial === undefined) {
+      // The schema guarantees a published version for every service's template.
+      throw new Error(`Service ${service.id} has no usable workflow.`);
     }
 
     // Without `cases.assign` a user can only open a case for themselves.

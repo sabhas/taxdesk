@@ -40,8 +40,8 @@ Size the set to the real firm (client count, active cases, balances).
 
 1. Confirm staging runs the release candidate and migration `0010` is applied
    (`pnpm db:migrate:status --check`).
-2. Create the service named in the cases file with a default workflow
-   template that has a published version.
+2. Create the service named in the cases file, in a category, with a
+   workflow template that has a published version.
 3. Take a recovery snapshot before the import so the rehearsal can be repeated
    from a restore: `DATABASE_URL=<staging> pnpm ops:recovery-snapshot --out before.json`.
 

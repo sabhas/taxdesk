@@ -262,6 +262,26 @@ describe('reports (TD-602, TD-603)', () => {
     );
   });
 
+  it('passes the category filter to the case report and its export (TD-311)', async () => {
+    const category = '019ab3f0-0000-7000-8000-000000000002';
+    const urls = mockApi('manager', (url) =>
+      url.startsWith('/api/v1/reports/cases?')
+        ? json({ cases: [caseRow], nextCursor: null, total: 1 })
+        : undefined,
+    );
+    visit(`/reports?category=${category}`);
+    expect(await screen.findByText('TC-00001')).toBeTruthy();
+    expect(screen.getByLabelText('Category')).toBeInTheDocument();
+    expect(
+      urls.some(
+        (entry) => entry.includes('/reports/cases?') && entry.includes(`category=${category}`),
+      ),
+    ).toBe(true);
+    expect(screen.getByRole('link', { name: /Export CSV/u }).getAttribute('href')).toContain(
+      `category=${category}`,
+    );
+  });
+
   it('shows an empty state when no case matches', async () => {
     mockApi('manager', (url) =>
       url.startsWith('/api/v1/reports/cases?')

@@ -22,6 +22,8 @@ import type {
   DuplicateCandidateQuery,
 } from '../domain/clients/types.js';
 import type {
+  ServiceCategoryChanges,
+  ServiceCategoryRecord,
   ServiceTypeChanges,
   ServiceTypeRecord,
   WorkflowTemplateRecord,
@@ -321,7 +323,7 @@ export class ClientGroupRuleError extends Error {
   }
 }
 
-/** Raised when a write would duplicate a unique name (service type or template). */
+/** Raised when a write would duplicate a unique name (service type, category, or template). */
 export class DuplicateNameError extends Error {
   constructor() {
     super('The name is already in use.');
@@ -356,6 +358,44 @@ export interface ServiceTypeRepository {
   }): Promise<ServiceTypeRecord | null>;
 }
 
+export interface ServiceCategoryRepository {
+  create(record: ServiceCategoryRecord): Promise<void>;
+  findById(id: string): Promise<ServiceCategoryRecord | null>;
+  /**
+   * Reads and share-locks a category for the rest of the transaction, so a
+   * concurrent archive waits for (and then sees) a service written against it.
+   */
+  lockById(id: string): Promise<ServiceCategoryRecord | null>;
+  /** Ordered by sort order, then name. */
+  list(state: 'active' | 'archived' | 'all'): Promise<ServiceCategoryRecord[]>;
+  /** Active services per category; categories without any are absent. */
+  activeServiceCounts(): Promise<ReadonlyMap<string, number>>;
+  update(input: {
+    readonly id: string;
+    readonly changes: ServiceCategoryChanges;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<ServiceCategoryRecord | null>;
+  /**
+   * Archives or restores. Archiving locks the row and is refused with
+   * `CategoryInUseError` while the category has active services.
+   */
+  setArchived(input: {
+    readonly id: string;
+    readonly archivedAt: string | null;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<ServiceCategoryRecord | null>;
+}
+
+/** Raised when archiving a category that still has active services. */
+export class CategoryInUseError extends Error {
+  constructor(readonly activeServices: number) {
+    super('The category has active services.');
+    this.name = 'CategoryInUseError';
+  }
+}
+
 export interface WorkflowTemplateRepository {
   create(template: WorkflowTemplateRecord, draft: WorkflowVersionRecord): Promise<void>;
   findTemplate(id: string): Promise<WorkflowTemplateRecord | null>;
@@ -371,6 +411,8 @@ export interface WorkflowTemplateRepository {
   /** Versions of the given templates, ordered by template then version number. */
   listVersions(templateIds: readonly string[]): Promise<WorkflowVersionRecord[]>;
   findVersion(id: string): Promise<WorkflowVersionRecord | null>;
+  /** The template's highest-numbered published version, or `null` if none. */
+  findLatestPublishedVersion(templateId: string): Promise<WorkflowVersionRecord | null>;
   /** Throws `DraftExistsError` when the template already has a draft. */
   createVersion(record: WorkflowVersionRecord): Promise<void>;
   /** Replaces a draft's definition; `null` when stale or no longer a draft. */
@@ -808,6 +850,7 @@ export interface Repositories {
   readonly loginAttempts: LoginAttemptRepository;
   readonly clients: ClientRepository;
   readonly serviceTypes: ServiceTypeRepository;
+  readonly serviceCategories: ServiceCategoryRepository;
   readonly workflowTemplates: WorkflowTemplateRepository;
   readonly cases: CaseRepository;
   readonly storageConnections: StorageConnectionRepository;

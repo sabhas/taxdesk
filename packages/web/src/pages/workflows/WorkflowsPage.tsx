@@ -188,6 +188,7 @@ export function WorkflowsPage() {
                   <TableHead>Template</TableHead>
                   <TableHead>Published</TableHead>
                   <TableHead>Draft</TableHead>
+                  <TableHead>Used by</TableHead>
                   <TableHead>Last changed</TableHead>
                 </TableRow>
               </TableHeader>
@@ -221,6 +222,19 @@ export function WorkflowsPage() {
                         '—'
                       ) : (
                         <Badge variant="warning">Version {template.draft.versionNumber}</Badge>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {template.usedBy.length === 0 ? (
+                        <span className="text-muted-foreground">No services</span>
+                      ) : (
+                        <span className="text-sm">
+                          {template.usedBy
+                            .map((service) =>
+                              service.archived ? `${service.name} (archived)` : service.name,
+                            )
+                            .join(', ')}
+                        </span>
                       )}
                     </TableCell>
                     <TableCell>{formatDateTime(template.updatedAt)}</TableCell>

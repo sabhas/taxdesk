@@ -8,6 +8,7 @@ import {
   parseMajorAmount,
   type DuplicateCasePolicy,
   type FieldError as ApiFieldError,
+  type ServiceCategory,
   type ServiceType,
   type WorkflowTemplateSummary,
 } from '@taxdesk/shared';
@@ -36,8 +37,10 @@ import {
 } from '@/components/ui/table';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiError } from '../../api-client.js';
+import { Link } from 'react-router';
 import {
   createServiceType,
+  listServiceCategories,
   listServiceTypes,
   listWorkflowTemplates,
   setServiceTypeArchived,
@@ -53,6 +56,9 @@ import {
 import { PageHeader } from '../../components/layout/PageHeader.js';
 import { toErrorNotice } from '../error-notice.js';
 import { DUPLICATE_POLICY_LABELS } from '../cases/case-format.js';
+import { ROUTE_PATHS } from '../../routes.js';
+import { ServiceCategoriesSection } from './ServiceCategoriesSection.js';
+import { groupServicesByCategory } from './service-groups.js';
 
 interface FormState {
   name: string;
@@ -60,6 +66,7 @@ interface FormState {
   fee: string;
   offset: string;
   policy: DuplicateCasePolicy;
+  categoryId: string;
   templateId: string;
 }
 
@@ -69,6 +76,7 @@ const EMPTY_FORM: FormState = {
   fee: '0',
   offset: '30',
   policy: 'warn',
+  categoryId: '',
   templateId: '',
 };
 
@@ -79,7 +87,8 @@ function formFrom(service: ServiceType): FormState {
     fee: formatMinorAmount(service.defaultFeeMinor).replace(/,/gu, ''),
     offset: String(service.defaultDeadlineOffsetDays),
     policy: service.duplicateCasePolicy,
-    templateId: service.defaultWorkflowTemplate?.id ?? '',
+    categoryId: service.category.id,
+    templateId: service.workflowTemplate.id,
   };
 }
 
@@ -91,7 +100,8 @@ const FIELD_FOR: Readonly<Record<string, keyof FormState>> = {
   defaultFeeMinor: 'fee',
   defaultDeadlineOffsetDays: 'offset',
   duplicateCasePolicy: 'policy',
-  defaultWorkflowTemplateId: 'templateId',
+  categoryId: 'categoryId',
+  workflowTemplateId: 'templateId',
 };
 
 function mapErrors(errors: readonly ApiFieldError[]): Errors {
@@ -107,11 +117,13 @@ function mapErrors(errors: readonly ApiFieldError[]): Errors {
 
 function ServiceForm({
   editing,
+  categories,
   templates,
   onSaved,
   onCancel,
 }: {
   editing: ServiceType | null;
+  categories: readonly ServiceCategory[];
   templates: readonly WorkflowTemplateSummary[];
   onSaved: (service: ServiceType, message: string) => void;
   onCancel: () => void;
@@ -139,7 +151,8 @@ function ServiceForm({
       defaultFeeMinor: fee ?? 0,
       defaultDeadlineOffsetDays: Number.isNaN(offset) ? 0 : offset,
       duplicateCasePolicy: form.policy,
-      defaultWorkflowTemplateId: form.templateId.length === 0 ? null : form.templateId,
+      categoryId: form.categoryId,
+      workflowTemplateId: form.templateId,
     });
     if (!parsed.success) {
       Object.assign(
@@ -183,6 +196,8 @@ function ServiceForm({
     }
   }
 
+  const publishedTemplates = templates.filter((template) => template.latestPublished !== null);
+
   const describedBy = (key: keyof FormState, help?: string) =>
     [errors[key] === undefined ? null : `${id}-${key}-error`, help ?? null]
       .filter((part) => part !== null)
@@ -193,8 +208,8 @@ function ServiceForm({
       <SheetHeader>
         <SheetTitle>{editing === null ? 'New service' : `Edit ${editing.name}`}</SheetTitle>
         <SheetDescription>
-          Cases copy the name and fee when they are opened, so changes here never rewrite existing
-          cases.
+          Cases copy the name and fee and follow the workflow's latest published version when they
+          are opened, so changes here never rewrite existing cases.
         </SheetDescription>
       </SheetHeader>
       <div className="flex-1 space-y-4 overflow-y-auto px-4">
@@ -212,6 +227,27 @@ function ServiceForm({
             }}
           />
           <FieldError id={`${id}-name-error`}>{errors.name}</FieldError>
+        </Field>
+        <Field data-invalid={errors.categoryId !== undefined}>
+          <FieldLabel htmlFor={`${id}-category`}>Category</FieldLabel>
+          <NativeSelect
+            id={`${id}-category`}
+            className="w-full"
+            value={form.categoryId}
+            aria-invalid={errors.categoryId !== undefined}
+            aria-describedby={describedBy('categoryId')}
+            onChange={(event) => {
+              set('categoryId', event.target.value);
+            }}
+          >
+            <NativeSelectOption value="">Choose a category</NativeSelectOption>
+            {categories.map((category) => (
+              <NativeSelectOption key={category.id} value={category.id}>
+                {category.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <FieldError id={`${id}-categoryId-error`}>{errors.categoryId}</FieldError>
         </Field>
         <Field>
           <FieldLabel htmlFor={`${id}-description`}>Description</FieldLabel>
@@ -279,25 +315,36 @@ function ServiceForm({
           </FieldDescription>
         </Field>
         <Field data-invalid={errors.templateId !== undefined}>
-          <FieldLabel htmlFor={`${id}-template`}>Default workflow</FieldLabel>
+          <FieldLabel htmlFor={`${id}-template`}>Workflow</FieldLabel>
           <NativeSelect
             id={`${id}-template`}
             className="w-full"
             value={form.templateId}
             aria-invalid={errors.templateId !== undefined}
-            aria-describedby={describedBy('templateId')}
+            aria-describedby={describedBy('templateId', `${id}-template-help`)}
             onChange={(event) => {
               set('templateId', event.target.value);
             }}
           >
-            <NativeSelectOption value="">None</NativeSelectOption>
-            {templates.map((template) => (
+            <NativeSelectOption value="">Choose a workflow</NativeSelectOption>
+            {publishedTemplates.map((template) => (
               <NativeSelectOption key={template.id} value={template.id}>
-                {template.name}
-                {template.latestPublished === null ? ' (not published yet)' : ''}
+                {template.name} (version {template.latestPublished?.versionNumber})
               </NativeSelectOption>
             ))}
           </NativeSelect>
+          <FieldDescription id={`${id}-template-help`}>
+            New cases for this service follow this workflow's latest published version.{' '}
+            {publishedTemplates.length === 0 && (
+              <>
+                No workflow is published yet.{' '}
+                <Link className="underline" to={ROUTE_PATHS.workflows}>
+                  Publish one on the Workflows page
+                </Link>
+                .
+              </>
+            )}
+          </FieldDescription>
           <FieldError id={`${id}-templateId-error`}>{errors.templateId}</FieldError>
         </Field>
       </div>
@@ -314,14 +361,114 @@ function ServiceForm({
   );
 }
 
+function ServiceTable({
+  caption,
+  services,
+  busyId,
+  onEdit,
+  onToggleArchived,
+}: {
+  caption: string;
+  services: readonly ServiceType[];
+  busyId: string | null;
+  onEdit: (service: ServiceType) => void;
+  onToggleArchived: (service: ServiceType) => void;
+}) {
+  return (
+    <Table>
+      <TableCaption className="sr-only">{caption}</TableCaption>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Service</TableHead>
+          <TableHead className="text-right">Default fee</TableHead>
+          <TableHead>Deadline</TableHead>
+          <TableHead>Duplicates</TableHead>
+          <TableHead>Workflow</TableHead>
+          <TableHead>Status</TableHead>
+          <TableHead>
+            <span className="sr-only">Actions</span>
+          </TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {services.map((service) => (
+          <TableRow key={service.id}>
+            <TableCell>
+              <div className="font-medium">{service.name}</div>
+              {service.description.length > 0 && (
+                <div className="max-w-72 truncate text-xs text-muted-foreground">
+                  {service.description}
+                </div>
+              )}
+            </TableCell>
+            <TableCell className="text-right font-mono tabular-nums">
+              {FIRM_CURRENCY} {formatMinorAmount(service.defaultFeeMinor)}
+            </TableCell>
+            <TableCell>{service.defaultDeadlineOffsetDays} days</TableCell>
+            <TableCell>{service.duplicateCasePolicy === 'block' ? 'Blocked' : 'Warn'}</TableCell>
+            <TableCell>
+              {service.workflowTemplate.name}{' '}
+              <span className="text-xs text-muted-foreground">
+                v{service.workflowTemplate.publishedVersionNumber}
+              </span>
+            </TableCell>
+            <TableCell>
+              <Badge variant={service.state === 'active' ? 'success' : 'secondary'}>
+                {service.state === 'active' ? 'Active' : 'Archived'}
+              </Badge>
+            </TableCell>
+            <TableCell className="text-right whitespace-nowrap">
+              {service.state === 'active' && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    onEdit(service);
+                  }}
+                >
+                  <Pencil aria-hidden="true" />
+                  Edit<span className="sr-only"> {service.name}</span>
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={busyId === service.id}
+                aria-busy={busyId === service.id}
+                onClick={() => {
+                  onToggleArchived(service);
+                }}
+              >
+                {service.state === 'active' ? (
+                  <Archive aria-hidden="true" />
+                ) : (
+                  <ArchiveRestore aria-hidden="true" />
+                )}
+                {service.state === 'active' ? 'Archive' : 'Restore'}
+                <span className="sr-only"> {service.name}</span>
+              </Button>
+            </TableCell>
+          </TableRow>
+        ))}
+      </TableBody>
+    </Table>
+  );
+}
+
 /**
- * The firm's service catalog (TD-301). Archived services stay listed under
- * "Archived" and keep their cases; they cannot be chosen for new cases.
+ * The firm's service catalog (TD-301, TD-311). Services are grouped by
+ * category; each one owns the workflow its new cases follow. Archived services
+ * stay listed under "Archived" and keep their cases; they cannot be chosen for
+ * new cases. Categories are managed below the services.
  */
 export function ServicesPage() {
   const headingId = useId();
   const [state, setState] = useState<'active' | 'archived' | 'all'>('active');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [services, setServices] = useState<readonly ServiceType[] | null>(null);
+  const [categories, setCategories] = useState<readonly ServiceCategory[]>([]);
   const [templates, setTemplates] = useState<readonly WorkflowTemplateSummary[]>([]);
   const [notice, setNotice] = useState<ErrorNotice | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -331,11 +478,13 @@ export function ServicesPage() {
   const load = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const [list, templateList] = await Promise.all([
+        const [list, categoryList, templateList] = await Promise.all([
           listServiceTypes(state, signal),
+          listServiceCategories('all', signal),
           listWorkflowTemplates(signal),
         ]);
         setServices(list.serviceTypes);
+        setCategories(categoryList.serviceCategories);
         setTemplates(templateList.templates);
       } catch (error) {
         if (signal?.aborted !== true) {
@@ -373,12 +522,20 @@ export function ServicesPage() {
     }
   }
 
+  const activeCategories = categories.filter((category) => category.state === 'active');
+  const groups =
+    services === null
+      ? []
+      : groupServicesByCategory(services).filter(
+          (group) => categoryFilter.length === 0 || group.category.id === categoryFilter,
+        );
+
   return (
     <section aria-labelledby={headingId}>
       <PageHeader
         id={headingId}
         title="Services"
-        description="The services the firm offers, with default fees, deadlines, and workflows for new cases."
+        description="The services the firm offers, grouped by category, with default fees, deadlines, and the workflow new cases follow."
         actions={
           <Button
             type="button"
@@ -391,7 +548,7 @@ export function ServicesPage() {
           </Button>
         }
       />
-      <div className="mb-4 max-w-xs">
+      <div className="mb-4 grid max-w-xl gap-3 sm:grid-cols-2">
         <Field>
           <FieldLabel htmlFor={`${headingId}-state`}>Show</FieldLabel>
           <NativeSelect
@@ -407,95 +564,70 @@ export function ServicesPage() {
             <NativeSelectOption value="all">All services</NativeSelectOption>
           </NativeSelect>
         </Field>
+        <Field>
+          <FieldLabel htmlFor={`${headingId}-category`}>Category</FieldLabel>
+          <NativeSelect
+            id={`${headingId}-category`}
+            className="w-full"
+            value={categoryFilter}
+            onChange={(event) => {
+              setCategoryFilter(event.target.value);
+            }}
+          >
+            <NativeSelectOption value="">All categories</NativeSelectOption>
+            {categories.map((category) => (
+              <NativeSelectOption key={category.id} value={category.id}>
+                {category.name}
+                {category.state === 'archived' ? ' (archived)' : ''}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
       </div>
       {notice !== null && <ErrorAlert notice={notice} />}
       {success !== null && <SuccessNotice>{success}</SuccessNotice>}
       {services === null ? (
         <LoadingMessage>Loading services…</LoadingMessage>
-      ) : (
+      ) : groups.length === 0 ? (
         <Card className="py-0">
-          {services.length === 0 ? (
-            <EmptyState title={state === 'active' ? 'No services yet' : 'No services to show'}>
-              {state === 'active' ? 'Create a service so staff can open cases for it.' : undefined}
-            </EmptyState>
-          ) : (
-            <Table>
-              <TableCaption className="sr-only">Services</TableCaption>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Service</TableHead>
-                  <TableHead className="text-right">Default fee</TableHead>
-                  <TableHead>Deadline</TableHead>
-                  <TableHead>Duplicates</TableHead>
-                  <TableHead>Workflow</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>
-                    <span className="sr-only">Actions</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {services.map((service) => (
-                  <TableRow key={service.id}>
-                    <TableCell>
-                      <div className="font-medium">{service.name}</div>
-                      {service.description.length > 0 && (
-                        <div className="max-w-72 truncate text-xs text-muted-foreground">
-                          {service.description}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-right font-mono tabular-nums">
-                      {FIRM_CURRENCY} {formatMinorAmount(service.defaultFeeMinor)}
-                    </TableCell>
-                    <TableCell>{service.defaultDeadlineOffsetDays} days</TableCell>
-                    <TableCell>
-                      {service.duplicateCasePolicy === 'block' ? 'Blocked' : 'Warn'}
-                    </TableCell>
-                    <TableCell>{service.defaultWorkflowTemplate?.name ?? '—'}</TableCell>
-                    <TableCell>
-                      <Badge variant={service.state === 'active' ? 'success' : 'secondary'}>
-                        {service.state === 'active' ? 'Active' : 'Archived'}
-                      </Badge>
-                    </TableCell>
-                    <TableCell className="text-right whitespace-nowrap">
-                      {service.state === 'active' && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => {
-                            setEditing(service);
-                          }}
-                        >
-                          <Pencil aria-hidden="true" />
-                          Edit<span className="sr-only"> {service.name}</span>
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        disabled={busyId === service.id}
-                        aria-busy={busyId === service.id}
-                        onClick={() => void toggleArchived(service)}
-                      >
-                        {service.state === 'active' ? (
-                          <Archive aria-hidden="true" />
-                        ) : (
-                          <ArchiveRestore aria-hidden="true" />
-                        )}
-                        {service.state === 'active' ? 'Archive' : 'Restore'}
-                        <span className="sr-only"> {service.name}</span>
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+          <EmptyState
+            title={
+              state === 'active' && categoryFilter === ''
+                ? 'No services yet'
+                : 'No services to show'
+            }
+          >
+            {state === 'active' && categoryFilter === ''
+              ? 'Create a service so staff can open cases for it.'
+              : undefined}
+          </EmptyState>
         </Card>
+      ) : (
+        <div className="space-y-6">
+          {groups.map((group) => (
+            <section key={group.category.id} aria-labelledby={`${headingId}-${group.category.id}`}>
+              <h2 id={`${headingId}-${group.category.id}`} className="mb-2 text-base font-semibold">
+                {group.category.name}
+              </h2>
+              <Card className="py-0">
+                <ServiceTable
+                  caption={`${group.category.name} services`}
+                  services={group.services}
+                  busyId={busyId}
+                  onEdit={setEditing}
+                  onToggleArchived={(service) => void toggleArchived(service)}
+                />
+              </Card>
+            </section>
+          ))}
+        </div>
       )}
+      <ServiceCategoriesSection
+        categories={categories}
+        onChanged={async () => {
+          await load();
+        }}
+      />
       <Sheet
         open={editing !== null}
         onOpenChange={(open) => {
@@ -507,6 +639,7 @@ export function ServicesPage() {
             <ServiceForm
               key={editing === 'new' ? 'new' : editing.id}
               editing={editing === 'new' ? null : editing}
+              categories={activeCategories}
               templates={templates}
               onCancel={() => {
                 setEditing(null);

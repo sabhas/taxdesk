@@ -1,4 +1,5 @@
-import { readdir } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSqlExecutor, type SqlExecutor } from '@taxdesk/database';
@@ -16,6 +17,7 @@ import { BootstrapService } from '../domain/auth/bootstrap-service.js';
 import { matchesCaseFilter, type CaseQueryFilter } from '../domain/cases/types.js';
 import { seedVerifiedDocumentsForCase } from '../testing/document-fixtures.js';
 import { CASE_VIEWS, STARTER_WORKFLOW_DEFINITION } from '@taxdesk/shared';
+import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
 
 const connectionString =
   process.env['TAXDESK_API_TEST_DATABASE_URL'] ??
@@ -628,7 +630,8 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
           defaultFeeMinor: 2_500_000,
           defaultDeadlineOffsetDays: 30,
           duplicateCasePolicy: 'block',
-          defaultWorkflowTemplateId: template.id,
+          categoryId: INCOME_TAX_CATEGORY_ID,
+          workflowTemplateId: template.id,
         },
       });
       tick();
@@ -659,7 +662,6 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
           clientId: f.client.id,
           serviceTypeId: f.service.id,
           taxYear,
-          workflowVersionId: f.version.id,
           dueDate,
           primaryConsultantUserId: f.owner.userId,
           reviewerUserId: f.reviewer.userId,
@@ -821,6 +823,132 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
       });
     });
 
+    it('seeds the categories and guards categories and service links in the database (TD-311)', async () => {
+      const seeded = await executor.query(
+        `SELECT id, name FROM service_categories
+         WHERE created_by IS NULL ORDER BY sort_order`,
+      );
+      expect(seeded.map((row) => row['name'])).toEqual([
+        'Income Tax',
+        'Sales Tax',
+        'Sales Tax on Services',
+        'Agri. Income Tax',
+      ]);
+      expect(seeded[0]?.['id']).toBe(INCOME_TAX_CATEGORY_ID);
+
+      const f = await fixture();
+      // Migration 0014 refuses to run against a catalog that already has services.
+      const migration = await readFile(
+        join(migrationsDirectory, '0014_service_categories.sql'),
+        'utf8',
+      );
+      const guard = /DO \$\$[\s\S]*?\$\$;/u.exec(migration)?.[0];
+      expect(guard).toContain('needs an empty service catalog');
+      await expect(executor.query(guard!)).rejects.toThrow(/needs an empty service catalog/u);
+      await expect(
+        executor.query('DELETE FROM service_categories WHERE id = $1', [INCOME_TAX_CATEGORY_ID]),
+      ).rejects.toThrow(/never deleted/u);
+      await expect(
+        executor.query('UPDATE service_categories SET deleted_at = now() WHERE id = $1', [
+          INCOME_TAX_CATEGORY_ID,
+        ]),
+      ).rejects.toThrow(/active services/u);
+      await expect(
+        executor.query('UPDATE service_types SET workflow_template_id = NULL WHERE id = $1', [
+          f.service.id,
+        ]),
+      ).rejects.toThrow();
+
+      tick();
+      const owner = f.owner;
+      const draftOnly = await dependencies.workflowTemplateService.create({
+        actor: owner,
+        requestId: 'db-draft-only',
+        request: {
+          name: `Draft-only workflow ${String(clockNow.getTime())}`,
+          description: '',
+          definition: STARTER_WORKFLOW_DEFINITION,
+        },
+      });
+      await expect(
+        executor.query('UPDATE service_types SET workflow_template_id = $2 WHERE id = $1', [
+          f.service.id,
+          draftOnly.id,
+        ]),
+      ).rejects.toThrow(/published version/u);
+
+      tick();
+      const category = await dependencies.serviceCategoryService.create({
+        actor: owner,
+        requestId: 'db-category',
+        request: { name: `Archived ${String(clockNow.getTime())}`, description: '', sortOrder: 90 },
+      });
+      tick();
+      await dependencies.serviceCategoryService.setArchived({
+        actor: owner,
+        id: category.id,
+        archived: true,
+        expectedVersion: 1,
+        requestId: 'db-category-archive',
+      });
+      await expect(
+        executor.query('UPDATE service_types SET category_id = $2 WHERE id = $1', [
+          f.service.id,
+          category.id,
+        ]),
+      ).rejects.toThrow(/active category/u);
+    });
+
+    it('never leaves an active service in an archived category when the two race (TD-311)', async () => {
+      const f = await fixture();
+      for (let round = 0; round < 3; round += 1) {
+        tick();
+        const category = await dependencies.serviceCategoryService.create({
+          actor: f.owner,
+          requestId: `db-race-category-${String(round)}`,
+          request: {
+            name: `Race ${String(clockNow.getTime())}`,
+            description: '',
+            sortOrder: 80,
+          },
+        });
+        tick();
+        const results = await Promise.allSettled([
+          dependencies.serviceCategoryService.setArchived({
+            actor: f.owner,
+            id: category.id,
+            archived: true,
+            expectedVersion: 1,
+            requestId: `db-race-archive-${String(round)}`,
+          }),
+          dependencies.serviceTypeService.create({
+            actor: f.owner,
+            requestId: `db-race-service-${String(round)}`,
+            request: {
+              name: `Race service ${String(clockNow.getTime())}`,
+              description: '',
+              defaultFeeMinor: 0,
+              defaultDeadlineOffsetDays: 0,
+              duplicateCasePolicy: 'warn',
+              categoryId: category.id,
+              workflowTemplateId: f.service.workflowTemplate.id,
+            },
+          }),
+        ]);
+        expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+        const rejected = results.find((result) => result.status === 'rejected');
+        expect(rejected?.status === 'rejected' ? rejected.reason : null).toMatchObject({
+          status: 409,
+        });
+        const stranded = await executor.query(
+          `SELECT count(*)::int AS n
+           FROM service_types s JOIN service_categories c ON c.id = s.category_id
+           WHERE s.deleted_at IS NULL AND c.deleted_at IS NOT NULL`,
+        );
+        expect(stranded[0]?.['n']).toBe(0);
+      }
+    });
+
     it('computes queues in SQL exactly as the reference predicate does', async () => {
       const f = await fixture();
       await openCase(f, 2019, '2025-12-01');
@@ -832,7 +960,12 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         ),
       );
       for (const view of CASE_VIEWS) {
-        for (const restrict of [null, f.reviewer.userId]) {
+        for (const [restrict, categoryServiceTypeIds] of [
+          [null, null],
+          [f.reviewer.userId, null],
+          [null, [f.service.id]],
+          [null, []],
+        ] as const) {
           const filter: CaseQueryFilter = {
             view,
             today: '2026-01-01',
@@ -840,6 +973,7 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
             actorUserId: f.owner.userId,
             restrictToAssignedUserId: restrict,
             serviceTypeId: null,
+            categoryServiceTypeIds,
             statusKey: null,
             primaryConsultantUserId: null,
             reviewerUserId: null,

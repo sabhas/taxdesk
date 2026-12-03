@@ -45,6 +45,7 @@ const PROTECTED_PREFIXES = [
   // Hono's wildcard also matches the bare `/api/v1/clients` collection path.
   '/api/v1/clients/*',
   '/api/v1/service-types/*',
+  '/api/v1/service-categories/*',
   '/api/v1/workflow-templates/*',
   '/api/v1/cases/*',
   '/api/v1/storage/*',

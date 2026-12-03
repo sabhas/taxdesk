@@ -189,6 +189,7 @@ export type {
   SpikeSafeText,
 } from './onedrive-spike.js';
 export * from './service-type.js';
+export * from './service-category.js';
 export * from './workflow.js';
 export * from './case.js';
 export * from './storage.js';

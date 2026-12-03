@@ -17,6 +17,7 @@ import {
   type TestHarness,
 } from '../testing/harness.js';
 import type { UserRecord } from '../domain/auth/types.js';
+import { INCOME_TAX_CATEGORY_ID } from '../repositories/in-memory-cases.js';
 
 const PASSWORD = 'correct horse battery staple';
 let counter = 0;
@@ -170,7 +171,7 @@ async function rows(w: World, batchId: string, query = ''): Promise<Record<strin
   return result.data['rows'];
 }
 
-async function catalog(w: World, name = 'Income tax return'): Promise<void> {
+async function catalog(w: World, name = 'Income tax return'): Promise<string> {
   const template = await w.call('/api/v1/workflow-templates', {
     as: 'manager',
     method: 'POST',
@@ -192,10 +193,12 @@ async function catalog(w: World, name = 'Income tax return'): Promise<void> {
       defaultFeeMinor: 1_500_000,
       defaultDeadlineOffsetDays: 30,
       duplicateCasePolicy: 'warn',
-      defaultWorkflowTemplateId: template.data['id'],
+      categoryId: INCOME_TAX_CATEGORY_ID,
+      workflowTemplateId: template.data['id'],
     },
   });
   expect(service.status).toBe(201);
+  return template.data['id'] as string;
 }
 
 describe('import templates (TD-701)', () => {
@@ -718,6 +721,33 @@ describe('active cases and opening balances', () => {
     const batch = (await dryRun(w, 'clients.v1', content)).data;
     expect((await commit(w, batch, content)).status).toBe(200);
   }
+
+  it('imports cases on the latest published version of the service workflow (TD-311)', async () => {
+    const w = await world();
+    const templateId = await catalog(w);
+    const draft = await w.call(`/api/v1/workflow-templates/${templateId}/versions`, {
+      as: 'manager',
+      method: 'POST',
+    });
+    expect(draft.status).toBe(201);
+    const published = await w.call(
+      `/api/v1/workflow-templates/${templateId}/versions/${draft.data['id'] as string}/publish`,
+      { as: 'manager', method: 'POST', ifMatch: 1 },
+    );
+    expect(published.status).toBe(200);
+    await importClients(w);
+    const content = csv('cases.v1', [
+      ['T-1', 'C-1', 'Income tax return', '2026', '', '', '', '', ''],
+    ]);
+    const batch = (await dryRun(w, 'cases.v1', content)).data;
+    expect(batch['plan']).toMatchObject({ create: 1, error: 0 });
+    const done = await commit(w, batch, content);
+    expect(done.data['outcomes']).toMatchObject({ created: 1 });
+    const [imported] = [...w.harness.state.cases.values()];
+    expect(imported?.workflowTemplateId).toBe(templateId);
+    expect(imported?.workflowVersionId).toBe(draft.data['id']);
+    expect(imported?.workflowVersionNumber).toBe(2);
+  });
 
   it('imports open cases against imported clients with workflow, status, and assignees', async () => {
     const w = await world();

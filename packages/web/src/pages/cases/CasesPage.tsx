@@ -14,7 +14,11 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import {
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
+} from '@/components/ui/native-select';
 import {
   Table,
   TableBody,
@@ -43,6 +47,7 @@ import { PageHeader } from '../../components/layout/PageHeader.js';
 import { ROUTE_PATHS, casePath } from '../../routes.js';
 import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
+import { groupServicesByCategory } from '../services/service-groups.js';
 import { GroupFilterField } from '../clients/GroupFilterField.js';
 import { STATUS_KIND_BADGE, formatDate, urgencyLabel } from './case-format.js';
 
@@ -59,6 +64,7 @@ const VIEW_LABELS: Readonly<Record<CaseView, string>> = {
 };
 
 const FILTER_KEYS = [
+  'category',
   'service',
   'status',
   'assignee',
@@ -190,6 +196,7 @@ export function CasesPage() {
   }
 
   const filters = readFilters(parameters);
+  const serviceGroups = groupServicesByCategory(services);
   const filtered = Object.keys(filters).length > 0;
   const canOpen = can('cases.manage') || can('cases.work_assigned');
 
@@ -277,6 +284,24 @@ export function CasesPage() {
         }}
       >
         <Field>
+          <FieldLabel htmlFor={`${headingId}-category`}>Category</FieldLabel>
+          <NativeSelect
+            id={`${headingId}-category`}
+            className="w-full"
+            value={filters.category ?? ''}
+            onChange={(event) => {
+              setParameter('category', event.target.value);
+            }}
+          >
+            <NativeSelectOption value="">Any category</NativeSelectOption>
+            {serviceGroups.map((group) => (
+              <NativeSelectOption key={group.category.id} value={group.category.id}>
+                {group.category.name}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field>
           <FieldLabel htmlFor={`${headingId}-service`}>Service</FieldLabel>
           <NativeSelect
             id={`${headingId}-service`}
@@ -287,11 +312,20 @@ export function CasesPage() {
             }}
           >
             <NativeSelectOption value="">Any service</NativeSelectOption>
-            {services.map((service) => (
-              <NativeSelectOption key={service.id} value={service.id}>
-                {service.name}
-              </NativeSelectOption>
-            ))}
+            {serviceGroups
+              .filter(
+                (group) => filters.category === undefined || group.category.id === filters.category,
+              )
+              .map((group) => (
+                <NativeSelectOptGroup key={group.category.id} label={group.category.name}>
+                  {group.services.map((service) => (
+                    <NativeSelectOption key={service.id} value={service.id}>
+                      {service.name}
+                      {service.state === 'archived' ? ' (archived)' : ''}
+                    </NativeSelectOption>
+                  ))}
+                </NativeSelectOptGroup>
+              ))}
           </NativeSelect>
         </Field>
         <Field>

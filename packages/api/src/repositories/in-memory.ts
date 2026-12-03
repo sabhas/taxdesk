@@ -29,6 +29,7 @@ import {
 import {
   createInMemoryCaseRepository,
   createInMemoryCaseState,
+  createInMemoryServiceCategoryRepository,
   createInMemoryServiceTypeRepository,
   createInMemoryWorkflowTemplateRepository,
   type InMemoryCaseState,
@@ -128,6 +129,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     Repositories,
     | 'clients'
     | 'serviceTypes'
+    | 'serviceCategories'
     | 'workflowTemplates'
     | 'cases'
     | 'storageConnections'
@@ -693,6 +695,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     ...repositories,
     clients: createInMemoryClientRepository(state),
     serviceTypes: createInMemoryServiceTypeRepository(state),
+    serviceCategories: createInMemoryServiceCategoryRepository(state),
     workflowTemplates: createInMemoryWorkflowTemplateRepository(state),
     cases: createInMemoryCaseRepository(state, state.clients),
     storageConnections: createInMemoryStorageConnectionRepository(state),

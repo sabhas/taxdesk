@@ -10,21 +10,19 @@ import {
   type CasePerson,
   type ClientListItem,
   type ServiceType,
-  type WorkflowTemplateSummary,
 } from '@taxdesk/shared';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
+import {
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
+} from '@/components/ui/native-select';
 import { Textarea } from '@/components/ui/textarea';
 import { ApiError } from '../../api-client.js';
-import {
-  createCase,
-  listCaseAssignees,
-  listServiceTypes,
-  listWorkflowTemplates,
-} from '../../case-api.js';
+import { createCase, listCaseAssignees, listServiceTypes } from '../../case-api.js';
 import { getClient, listClients } from '../../client-api.js';
 import {
   ErrorAlert,
@@ -36,6 +34,7 @@ import { PageHeader } from '../../components/layout/PageHeader.js';
 import { casePath } from '../../routes.js';
 import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
+import { groupServicesByCategory } from '../services/service-groups.js';
 
 const FIRM_TIMEZONE = 'Asia/Karachi';
 
@@ -43,7 +42,6 @@ interface FormState {
   clientId: string;
   serviceTypeId: string;
   taxYear: string;
-  workflowVersionId: string;
   dueDate: string;
   primaryConsultantUserId: string;
   reviewerUserId: string;
@@ -59,7 +57,10 @@ function currentTaxYear(today: string): number {
   return Number(month) >= 7 ? Number(year) + 1 : Number(year);
 }
 
-/** Opens a tax case (TD-304). Defaults come from the chosen service. */
+/**
+ * Opens a tax case (TD-304, TD-311). Defaults come from the chosen service,
+ * and the case follows the service's workflow: staff never choose one here.
+ */
 export function CaseCreatePage() {
   const headingId = useId();
   const navigate = useNavigate();
@@ -71,13 +72,11 @@ export function CaseCreatePage() {
 
   const [clients, setClients] = useState<readonly ClientListItem[] | null>(null);
   const [services, setServices] = useState<readonly ServiceType[]>([]);
-  const [templates, setTemplates] = useState<readonly WorkflowTemplateSummary[]>([]);
   const [people, setPeople] = useState<readonly CasePerson[]>([]);
   const [form, setForm] = useState<FormState>({
     clientId: parameters.get('client') ?? '',
     serviceTypeId: '',
     taxYear: String(currentTaxYear(today)),
-    workflowVersionId: '',
     dueDate: '',
     primaryConsultantUserId: canAssign ? '' : userId,
     reviewerUserId: '',
@@ -94,10 +93,9 @@ export function CaseCreatePage() {
     void Promise.all([
       listClients({ state: 'active', limit: 100 }, controller.signal),
       listServiceTypes('active', controller.signal),
-      listWorkflowTemplates(controller.signal),
       listCaseAssignees(controller.signal),
     ])
-      .then(async ([clientList, serviceList, templateList, assignees]) => {
+      .then(async ([clientList, serviceList, assignees]) => {
         // The picker lists the first page of active clients; a client chosen
         // from its own page is always included, however long the list is.
         const preselected = parameters.get('client');
@@ -127,9 +125,6 @@ export function CaseCreatePage() {
         }
         setClients(choices);
         setServices(serviceList.serviceTypes);
-        setTemplates(
-          templateList.templates.filter((template) => template.latestPublished !== null),
-        );
         setPeople(assignees.assignees);
       })
       .catch((error: unknown) => {
@@ -151,7 +146,6 @@ export function CaseCreatePage() {
 
   function chooseService(serviceTypeId: string): void {
     const service = services.find((entry) => entry.id === serviceTypeId);
-    const template = templates.find((entry) => entry.id === service?.defaultWorkflowTemplate?.id);
     setForm((current) => ({
       ...current,
       serviceTypeId,
@@ -159,7 +153,6 @@ export function CaseCreatePage() {
         service === undefined
           ? current.dueDate
           : addDaysToDate(today, service.defaultDeadlineOffsetDays),
-      workflowVersionId: template?.latestPublished?.id ?? current.workflowVersionId,
     }));
     setErrors({});
     setDuplicate(null);
@@ -171,7 +164,6 @@ export function CaseCreatePage() {
       clientId: form.clientId,
       serviceTypeId: form.serviceTypeId,
       taxYear: Number(form.taxYear),
-      workflowVersionId: form.workflowVersionId,
       dueDate: form.dueDate,
       primaryConsultantUserId:
         form.primaryConsultantUserId.length === 0 ? null : form.primaryConsultantUserId,
@@ -230,7 +222,7 @@ export function CaseCreatePage() {
       <PageHeader
         id={headingId}
         title="New case"
-        description="Open a tax case for a client. The service's fee and the workflow version are copied into the case."
+        description="Open a tax case for a client. The case copies the service's fee and follows the service's workflow."
       />
       {notice !== null && <ErrorAlert notice={notice} />}
       {clients === null ? (
@@ -278,15 +270,22 @@ export function CaseCreatePage() {
                     }}
                   >
                     <NativeSelectOption value="">Choose a service</NativeSelectOption>
-                    {services.map((service) => (
-                      <NativeSelectOption key={service.id} value={service.id}>
-                        {service.name}
-                      </NativeSelectOption>
+                    {groupServicesByCategory(services).map((group) => (
+                      <NativeSelectOptGroup key={group.category.id} label={group.category.name}>
+                        {group.services.map((service) => (
+                          <NativeSelectOption key={service.id} value={service.id}>
+                            {service.name}
+                          </NativeSelectOption>
+                        ))}
+                      </NativeSelectOptGroup>
                     ))}
                   </NativeSelect>
                   {selectedService !== undefined && (
                     <FieldDescription>
                       Fee {FIRM_CURRENCY} {formatMinorAmount(selectedService.defaultFeeMinor)}
+                      <br />
+                      Workflow: {selectedService.workflowTemplate.name} v
+                      {selectedService.workflowTemplate.publishedVersionNumber}
                     </FieldDescription>
                   )}
                   {error('serviceTypeId')}
@@ -304,29 +303,6 @@ export function CaseCreatePage() {
                     }}
                   />
                   {error('taxYear')}
-                </Field>
-                <Field data-invalid={errors.workflowVersionId !== undefined}>
-                  <FieldLabel htmlFor={`${headingId}-workflow`}>Workflow</FieldLabel>
-                  <NativeSelect
-                    id={`${headingId}-workflow`}
-                    className="w-full"
-                    value={form.workflowVersionId}
-                    {...field('workflowVersionId')}
-                    onChange={(event) => {
-                      set('workflowVersionId', event.target.value);
-                    }}
-                  >
-                    <NativeSelectOption value="">Choose a workflow</NativeSelectOption>
-                    {templates.map((template) => (
-                      <NativeSelectOption
-                        key={template.id}
-                        value={template.latestPublished?.id ?? ''}
-                      >
-                        {template.name} (version {template.latestPublished?.versionNumber})
-                      </NativeSelectOption>
-                    ))}
-                  </NativeSelect>
-                  {error('workflowVersionId')}
                 </Field>
                 <Field data-invalid={errors.dueDate !== undefined}>
                   <FieldLabel htmlFor={`${headingId}-due`}>Due date</FieldLabel>

@@ -625,6 +625,21 @@ export function WorkflowTemplatePage() {
       {notice !== null && <ErrorAlert notice={notice} />}
       {success !== null && <SuccessNotice>{success}</SuccessNotice>}
 
+      <p className="mb-4 text-sm" id={`${headingId}-used-by`}>
+        <span className="font-medium">Used by: </span>
+        {template.usedBy.length === 0
+          ? 'No services yet. Choose this workflow on a service to use it for new cases.'
+          : template.usedBy
+              .map((service) => (service.archived ? `${service.name} (archived)` : service.name))
+              .join(', ')}
+        {template.usedBy.some((service) => !service.archived) && (
+          <span className="text-muted-foreground">
+            {' '}
+            — publishing a new version changes the workflow for their new cases only.
+          </span>
+        )}
+      </p>
+
       <div className="mb-5 flex flex-wrap items-center gap-2" role="group" aria-label="Versions">
         {template.versions.map((version) => (
           <Button

@@ -9,6 +9,7 @@ import {
 } from '@taxdesk/shared';
 import type { SqlExecutor, SqlRow } from '@taxdesk/database';
 import type {
+  ServiceCategoryRecord,
   ServiceTypeRecord,
   WorkflowTemplateRecord,
   WorkflowVersionRecord,
@@ -20,9 +21,11 @@ import type {
   TaxCaseRecord,
 } from '../domain/cases/types.js';
 import {
+  CategoryInUseError,
   DraftExistsError,
   DuplicateNameError,
   type CaseRepository,
+  type ServiceCategoryRepository,
   type ServiceTypeRepository,
   type WorkflowTemplateRepository,
 } from './ports.js';
@@ -124,7 +127,8 @@ function mapServiceType(row: SqlRow): ServiceTypeRecord {
     defaultFeeMinor: integer(row, 'default_fee_minor'),
     defaultDeadlineOffsetDays: integer(row, 'default_deadline_offset_days'),
     duplicateCasePolicy: text(row, 'duplicate_case_policy') as DuplicateCasePolicy,
-    defaultWorkflowTemplateId: nullableText(row, 'default_workflow_template_id'),
+    categoryId: text(row, 'category_id'),
+    workflowTemplateId: text(row, 'workflow_template_id'),
     createdBy: nullableText(row, 'created_by'),
     deletedAt: nullableIso(row['deleted_at']),
     createdAt: iso(row['created_at']),
@@ -143,9 +147,9 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
           executor.query(
             `INSERT INTO service_types (
                id, name, description, default_fee_minor, default_deadline_offset_days,
-               duplicate_case_policy, default_workflow_template_id, created_by, deleted_at,
+               duplicate_case_policy, category_id, workflow_template_id, created_by, deleted_at,
                created_at, updated_at, version
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, $9, 1)`,
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $10, 1)`,
             [
               record.id,
               record.name,
@@ -153,7 +157,8 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
               record.defaultFeeMinor,
               record.defaultDeadlineOffsetDays,
               record.duplicateCasePolicy,
-              record.defaultWorkflowTemplateId,
+              record.categoryId,
+              record.workflowTemplateId,
               record.createdBy,
               record.createdAt,
             ],
@@ -181,7 +186,8 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
             `UPDATE service_types
              SET name = $3, description = $4, default_fee_minor = $5,
                  default_deadline_offset_days = $6, duplicate_case_policy = $7,
-                 default_workflow_template_id = $8, updated_at = $9, version = version + 1
+                 category_id = $8, workflow_template_id = $9, updated_at = $10,
+                 version = version + 1
              WHERE id = $1 AND version = $2
              RETURNING *`,
             [
@@ -192,7 +198,8 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
               input.changes.defaultFeeMinor,
               input.changes.defaultDeadlineOffsetDays,
               input.changes.duplicateCasePolicy,
-              input.changes.defaultWorkflowTemplateId,
+              input.changes.categoryId,
+              input.changes.workflowTemplateId,
               input.at,
             ],
           ),
@@ -213,6 +220,136 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
         SERVICE_NAME,
       );
       return rows[0] === undefined ? null : mapServiceType(rows[0]);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Service categories (TD-311)
+// ---------------------------------------------------------------------------
+
+function mapCategory(row: SqlRow): ServiceCategoryRecord {
+  return {
+    id: text(row, 'id'),
+    name: text(row, 'name'),
+    description: text(row, 'description'),
+    sortOrder: integer(row, 'sort_order'),
+    createdBy: nullableText(row, 'created_by'),
+    deletedAt: nullableIso(row['deleted_at']),
+    createdAt: iso(row['created_at']),
+    updatedAt: iso(row['updated_at']),
+    version: integer(row, 'version'),
+  };
+}
+
+const CATEGORY_NAME = { service_categories_active_name_key: () => new DuplicateNameError() };
+
+export function createPostgresServiceCategoryRepository(
+  executor: SqlExecutor,
+): ServiceCategoryRepository {
+  return {
+    create: async (record) => {
+      await guardUnique(
+        () =>
+          executor.query(
+            `INSERT INTO service_categories (
+               id, name, description, sort_order, created_by, deleted_at,
+               created_at, updated_at, version
+             ) VALUES ($1, $2, $3, $4, $5, NULL, $6, $6, 1)`,
+            [
+              record.id,
+              record.name,
+              record.description,
+              record.sortOrder,
+              record.createdBy,
+              record.createdAt,
+            ],
+          ),
+        CATEGORY_NAME,
+      );
+    },
+    findById: async (id) => {
+      const rows = await executor.query('SELECT * FROM service_categories WHERE id = $1', [id]);
+      return rows[0] === undefined ? null : mapCategory(rows[0]);
+    },
+    lockById: async (id) => {
+      const rows = await executor.query(
+        'SELECT * FROM service_categories WHERE id = $1 FOR SHARE',
+        [id],
+      );
+      return rows[0] === undefined ? null : mapCategory(rows[0]);
+    },
+    list: async (state) => {
+      const rows = await executor.query(
+        `SELECT * FROM service_categories
+         WHERE ($1 = 'all' OR ($1 = 'active') = (deleted_at IS NULL))
+         ORDER BY sort_order, lower(name), id`,
+        [state],
+      );
+      return rows.map(mapCategory);
+    },
+    activeServiceCounts: async () => {
+      const rows = await executor.query(
+        `SELECT category_id, count(*) AS active_services
+         FROM service_types
+         WHERE deleted_at IS NULL
+         GROUP BY category_id`,
+      );
+      return new Map(
+        rows.map((row) => [text(row, 'category_id'), integer(row, 'active_services')]),
+      );
+    },
+    update: async (input) => {
+      const rows = await guardUnique(
+        () =>
+          executor.query(
+            `UPDATE service_categories
+             SET name = $3, description = $4, sort_order = $5, updated_at = $6,
+                 version = version + 1
+             WHERE id = $1 AND version = $2
+             RETURNING *`,
+            [
+              input.id,
+              input.expectedVersion,
+              input.changes.name,
+              input.changes.description,
+              input.changes.sortOrder,
+              input.at,
+            ],
+          ),
+        CATEGORY_NAME,
+      );
+      return rows[0] === undefined ? null : mapCategory(rows[0]);
+    },
+    setArchived: async (input) => {
+      if (input.archivedAt !== null) {
+        // Lock first so a concurrent service write (which share-locks the
+        // category) either commits before the count or waits and then fails.
+        await executor.query('SELECT id FROM service_categories WHERE id = $1 FOR UPDATE', [
+          input.id,
+        ]);
+        const counted = await executor.query(
+          `SELECT count(*) AS active_services FROM service_types
+           WHERE category_id = $1 AND deleted_at IS NULL`,
+          [input.id],
+        );
+        const count = counted[0] === undefined ? 0 : integer(counted[0], 'active_services');
+        if (count > 0) {
+          throw new CategoryInUseError(count);
+        }
+      }
+      const rows = await guardUnique(
+        () =>
+          executor.query(
+            `UPDATE service_categories
+             SET deleted_at = $3, updated_at = $4, version = version + 1
+             WHERE id = $1 AND version = $2
+             RETURNING *`,
+            [input.id, input.expectedVersion, input.archivedAt, input.at],
+          ),
+        CATEGORY_NAME,
+      );
+      return rows[0] === undefined ? null : mapCategory(rows[0]);
     },
   };
 }
@@ -342,6 +479,16 @@ export function createPostgresWorkflowTemplateRepository(
       const rows = await executor.query('SELECT * FROM workflow_template_versions WHERE id = $1', [
         id,
       ]);
+      return rows[0] === undefined ? null : mapVersion(rows[0]);
+    },
+    findLatestPublishedVersion: async (templateId) => {
+      const rows = await executor.query(
+        `SELECT * FROM workflow_template_versions
+         WHERE template_id = $1 AND state = 'published'
+         ORDER BY version_number DESC
+         LIMIT 1`,
+        [templateId],
+      );
       return rows[0] === undefined ? null : mapVersion(rows[0]);
     },
     createVersion: insertVersion,
@@ -558,6 +705,11 @@ export function caseFilterSql(
   }
   if (filter.clientId !== null) {
     conditions.push(`c.client_id = ${bind(filter.clientId)}::uuid`);
+  }
+  if (filter.categoryServiceTypeIds != null) {
+    conditions.push(
+      `c.service_type_id = ANY (${bind([...filter.categoryServiceTypeIds])}::uuid[])`,
+    );
   }
   if (filter.groupClientIds != null) {
     conditions.push(`c.client_id = ANY (${bind([...filter.groupClientIds])}::uuid[])`);

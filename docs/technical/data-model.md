@@ -190,8 +190,9 @@ Migration `0006_tax_case_workflow.sql` adds `service_types`,
 - `service_types` hold a name (unique among active services), a default fee in
   integer minor units (`default_fee_minor`, paisa), a default deadline offset
   in days after the case is opened, a duplicate-case policy (`warn` or
-  `block`), and an optional default workflow template. `deleted_at` archives a
-  service; archived services keep their cases and cannot be chosen for new ones.
+  `block`), a required category, and a required workflow template (see
+  service categories below). `deleted_at` archives a service; archived services
+  keep their cases and cannot be chosen for new ones.
 - A `workflow_template_versions.definition` is one JSON document with ordered
   `statuses` (key, name, kind `open`/`filed`/`completed`/`cancelled`, initial
   flag, checklist gate), allowed `transitions`, and ordered `checklist` items
@@ -227,6 +228,39 @@ Migration `0006_tax_case_workflow.sql` adds `service_types`,
   the case.
 - Queue lists and counts share one filter (`matchesCaseFilter` in memory,
   `caseFilterSql` in PostgreSQL); an integration test checks they agree.
+
+### Service categories and service-owned workflows (TD-311)
+
+Migration `0014_service_categories.sql` adds `service_categories`, renames
+`service_types.default_workflow_template_id` to `workflow_template_id`, makes it
+`NOT NULL`, and adds a required `service_types.category_id`. It needs an empty
+service catalog and stops otherwise: local and staging were reset before it
+shipped. See [ADR 0013](../adr/0013-service-categories-and-service-owned-workflows.md).
+
+- `service_categories` hold a name (unique among active categories,
+  case-insensitive), a description, a `sort_order` (0–9999, lower first, ties by
+  name), `version`, and `deleted_at`. Categories are never deleted (trigger).
+  The migration seeds Income Tax, Sales Tax, Sales Tax on Services, and Agri.
+  Income Tax with fixed IDs and sort orders 10–40.
+- An active service always points at an active category. A trigger on
+  `service_categories` refuses to archive a category with active services, and
+  a trigger on `service_types` share-locks the category and refuses an active
+  service in an archived one. The API also locks the category inside the
+  write's transaction, so a concurrent archive and service write cannot both
+  succeed; an integration test races them.
+- A service's workflow template must have a published version (trigger).
+  Published versions are never deleted, so a service can always open cases.
+- Opening a case (and importing one) takes the latest published version of the
+  service's template and snapshots it as before; the request no longer names a
+  version. Changing a service's category or workflow affects only cases opened
+  afterwards.
+- Cases do not store a category. The case-list, case-report, and workload
+  `category` filter resolves to the services currently in the category
+  (`categoryServiceTypeIds`), so moving a service moves its existing cases in
+  those filters.
+- Audit events: `service_category.created`, `.updated`, `.archived`,
+  `.restored`; `service_type.updated` records the previous and new category or
+  workflow template ID when either changes.
 
 ## Document storage tables
 

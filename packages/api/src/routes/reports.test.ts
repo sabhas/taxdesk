@@ -12,6 +12,7 @@ import {
   type TestHarness,
 } from '../testing/harness.js';
 import type { UserRecord } from '../domain/auth/types.js';
+import { INCOME_TAX_CATEGORY_ID } from '../repositories/in-memory-cases.js';
 
 const PASSWORD = 'correct horse battery staple';
 let counter = 0;
@@ -141,7 +142,8 @@ async function catalog(w: World): Promise<Setup> {
       defaultFeeMinor: 1_500_000,
       defaultDeadlineOffsetDays: 30,
       duplicateCasePolicy: 'warn',
-      defaultWorkflowTemplateId: template.data['id'],
+      categoryId: INCOME_TAX_CATEGORY_ID,
+      workflowTemplateId: template.data['id'],
     },
   });
   return { versionId, serviceId: service.data['id'] as string };
@@ -160,7 +162,6 @@ async function openCase(
       clientId: client['id'],
       serviceTypeId: setup.serviceId,
       taxYear: options.taxYear ?? 2026,
-      workflowVersionId: setup.versionId,
       dueDate: options.dueDate ?? '2026-09-30',
       primaryConsultantUserId:
         options.consultant === undefined ? w.users.consultant.id : options.consultant,

@@ -14,6 +14,7 @@ import { buildDependencies, type AppDependencies } from '../dependencies.js';
 import { BootstrapService } from '../domain/auth/bootstrap-service.js';
 import type { Actor } from '../domain/auth/types.js';
 import type { Repositories } from './ports.js';
+import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
 
 /**
  * Epic 7 import batches and migration 0010 against PostgreSQL: the commit in
@@ -177,7 +178,8 @@ describeWithDatabase('data import against PostgreSQL', () => {
         defaultFeeMinor: 1_000_000,
         defaultDeadlineOffsetDays: 30,
         duplicateCasePolicy: 'warn',
-        defaultWorkflowTemplateId: template.id,
+        categoryId: INCOME_TAX_CATEGORY_ID,
+        workflowTemplateId: template.id,
       },
     });
   }, 60_000);

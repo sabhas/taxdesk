@@ -105,9 +105,25 @@ export class WorkflowTemplateService {
     return this.dependencies.repositories;
   }
 
+  /** Services using each template, for "Used by" (TD-311). Archived services are flagged. */
+  private async servicesByTemplate(): Promise<
+    ReadonlyMap<string, WorkflowTemplateSummary['usedBy']>
+  > {
+    const services = await this.repositories.serviceTypes.list('all');
+    const byTemplate = new Map<string, WorkflowTemplateSummary['usedBy']>();
+    for (const service of services) {
+      byTemplate.set(service.workflowTemplateId, [
+        ...(byTemplate.get(service.workflowTemplateId) ?? []),
+        { id: service.id, name: service.name, archived: service.deletedAt !== null },
+      ]);
+    }
+    return byTemplate;
+  }
+
   private summarize(
     template: WorkflowTemplateRecord,
     versions: readonly WorkflowVersionRecord[],
+    usedBy: ReadonlyMap<string, WorkflowTemplateSummary['usedBy']>,
   ): WorkflowTemplateSummary {
     const own = versions.filter((version) => version.templateId === template.id);
     const latestPublished = own.filter((version) => version.state === 'published').at(-1);
@@ -118,6 +134,7 @@ export class WorkflowTemplateService {
       description: template.description,
       latestPublished: latestPublished === undefined ? null : summaryOf(latestPublished),
       draft: draft === undefined ? null : summaryOf(draft),
+      usedBy: [...(usedBy.get(template.id) ?? [])],
       updatedAt: template.updatedAt,
       version: template.version,
     };
@@ -128,7 +145,8 @@ export class WorkflowTemplateService {
     const versions = await this.repositories.workflowTemplates.listVersions(
       templates.map((template) => template.id),
     );
-    return templates.map((template) => this.summarize(template, versions));
+    const usedBy = await this.servicesByTemplate();
+    return templates.map((template) => this.summarize(template, versions, usedBy));
   }
 
   private async requireTemplate(id: string): Promise<WorkflowTemplateRecord> {
@@ -143,7 +161,7 @@ export class WorkflowTemplateService {
     const template = await this.requireTemplate(id);
     const versions = await this.repositories.workflowTemplates.listVersions([id]);
     return {
-      ...this.summarize(template, versions),
+      ...this.summarize(template, versions, await this.servicesByTemplate()),
       versions: versions.map(summaryOf).reverse(),
       createdAt: template.createdAt,
     };

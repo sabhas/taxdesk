@@ -49,6 +49,7 @@ import { ROUTE_PATHS, casePath, invoicePath } from '../../routes.js';
 import { useSession } from '../../session/session-context.js';
 import { INVOICE_STATUS_LABELS, PAYMENT_STATUS_LABELS, money } from '../billing/billing-format.js';
 import { STATUS_KIND_BADGE, formatDate, urgencyLabel } from '../cases/case-format.js';
+import { groupServicesByCategory } from '../services/service-groups.js';
 import { toErrorNotice } from '../error-notice.js';
 
 export type ReportSection = 'cases' | 'workload' | 'billing';
@@ -137,6 +138,40 @@ function DateField({
           onChange(event.target.value);
         }}
       />
+    </Field>
+  );
+}
+
+/** Categories come from the services' own categories, in display order (TD-311). */
+function CategoryField({
+  id,
+  value,
+  services,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  services: readonly ServiceType[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Field>
+      <FieldLabel htmlFor={id}>Category</FieldLabel>
+      <NativeSelect
+        id={id}
+        className="w-full"
+        value={value}
+        onChange={(event) => {
+          onChange(event.target.value);
+        }}
+      >
+        <NativeSelectOption value="">Any category</NativeSelectOption>
+        {groupServicesByCategory(services).map((group) => (
+          <NativeSelectOption key={group.category.id} value={group.category.id}>
+            {group.category.name}
+          </NativeSelectOption>
+        ))}
+      </NativeSelect>
     </Field>
   );
 }
@@ -233,6 +268,7 @@ function LoadMore({
 const CASE_FILTER_KEYS = [
   'from',
   'to',
+  'category',
   'service',
   'statusKind',
   'assignee',
@@ -336,6 +372,14 @@ function CaseReportView({ canExport }: { canExport: boolean }) {
           value={parameters.get('to') ?? ''}
           onChange={(v) => {
             setParam('to', v);
+          }}
+        />
+        <CategoryField
+          id={`${id}-category`}
+          value={parameters.get('category') ?? ''}
+          services={lookups.services}
+          onChange={(v) => {
+            setParam('category', v);
           }}
         />
         <ServiceField
@@ -499,7 +543,7 @@ function WorkloadView() {
     setReport(null);
     setNotice(null);
     const filters: Record<string, string> = {};
-    for (const name of ['from', 'to', 'service', 'taxYear']) {
+    for (const name of ['from', 'to', 'category', 'service', 'taxYear']) {
       const value = new URLSearchParams(key).get(name);
       if (value !== null && value.length > 0) filters[name] = value;
     }
@@ -541,6 +585,14 @@ function WorkloadView() {
           value={parameters.get('to') ?? ''}
           onChange={(v) => {
             setParam('to', v);
+          }}
+        />
+        <CategoryField
+          id={`${id}-category`}
+          value={parameters.get('category') ?? ''}
+          services={lookups.services}
+          onChange={(v) => {
+            setParam('category', v);
           }}
         />
         <ServiceField

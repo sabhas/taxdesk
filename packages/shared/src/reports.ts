@@ -161,6 +161,8 @@ const caseReportFields = {
   from: IsoDateSchema.optional(),
   to: IsoDateSchema.optional(),
   service: UuidSchema.optional(),
+  /** Matched through the service's current category (TD-311). */
+  category: UuidSchema.optional(),
   status: WorkflowKeySchema.optional(),
   statusKind: WorkflowStatusKindSchema.optional(),
   assignee: UuidSchema.optional(),
@@ -208,6 +210,7 @@ export const WorkloadReportQuerySchema = z
     from: IsoDateSchema.optional(),
     to: IsoDateSchema.optional(),
     service: UuidSchema.optional(),
+    category: UuidSchema.optional(),
     taxYear: z.coerce.number().pipe(TaxYearSchema).optional(),
   })
   .strict()

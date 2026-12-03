@@ -52,6 +52,10 @@
     {
       "name": "0013_firm_logo.sql",
       "checksum": "3f93521fabb59e090dd5ba31b8bf5f07f72b28c6b63b7b1e92b6591e36e496d6"
+    },
+    {
+      "name": "0014_service_categories.sql",
+      "checksum": "bc71af4188f5da76d0613f5816a411bd3e4ced79248ca06611b3af9ffa992339"
     }
   ]
 }

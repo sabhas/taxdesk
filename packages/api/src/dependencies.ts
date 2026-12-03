@@ -10,6 +10,7 @@ import {
 import { AuthService } from './domain/auth/auth-service.js';
 import { ClientService } from './domain/clients/client-service.js';
 import { CaseService } from './domain/cases/case-service.js';
+import { ServiceCategoryService } from './domain/catalog/service-category-service.js';
 import { ServiceTypeService } from './domain/catalog/service-type-service.js';
 import { WorkflowTemplateService } from './domain/catalog/workflow-template-service.js';
 import { FirmService } from './domain/auth/firm-service.js';
@@ -51,6 +52,7 @@ export interface AppDependencies {
   readonly firmService: FirmService;
   readonly clientService: ClientService;
   readonly serviceTypeService: ServiceTypeService;
+  readonly serviceCategoryService: ServiceCategoryService;
   readonly workflowTemplateService: WorkflowTemplateService;
   readonly caseService: CaseService;
   readonly storageProvider: DocumentStorageProvider | null;
@@ -237,6 +239,7 @@ export function composeDependencies(options: ComposeDependenciesOptions): AppDep
       clock,
     }),
     serviceTypeService: new ServiceTypeService({ repositories, unitOfWork, clock }),
+    serviceCategoryService: new ServiceCategoryService({ repositories, unitOfWork, clock }),
     workflowTemplateService: new WorkflowTemplateService({ repositories, unitOfWork, clock }),
     caseService,
     storageProvider,

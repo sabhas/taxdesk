@@ -471,6 +471,18 @@ export const WorkflowTemplateSummarySchema = z
     description: z.string().max(WORKFLOW_LIMITS.descriptionMax),
     latestPublished: WorkflowVersionSummarySchema.nullable(),
     draft: WorkflowVersionSummarySchema.nullable(),
+    /** Services (active and archived) that use this template for new cases (TD-311). */
+    usedBy: z
+      .array(
+        z
+          .object({
+            id: UuidV7Schema,
+            name: z.string().min(1).max(120),
+            archived: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(1000),
     updatedAt: z.iso.datetime(),
     version: z.number().int().positive(),
   })

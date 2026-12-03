@@ -22,6 +22,8 @@ export interface CaseReportFilters {
   readonly to?: string;
   readonly service?: string;
   readonly status?: string;
+  /** Service category (TD-311). */
+  readonly category?: string;
   readonly statusKind?: string;
   readonly assignee?: string;
   readonly taxYear?: string;
@@ -32,6 +34,7 @@ export interface WorkloadFilters {
   readonly from?: string;
   readonly to?: string;
   readonly service?: string;
+  readonly category?: string;
   readonly taxYear?: string;
 }
 

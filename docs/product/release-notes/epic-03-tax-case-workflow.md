@@ -54,6 +54,20 @@ Draft until staging demonstration and Sprint Review acceptance.
 - If a colleague changed the case first, the page explains the conflict and
   reloads the latest version instead of overwriting it.
 
+## Behavior changes
+
+- **TD-311 service categories and service-owned workflows**
+  ([ADR 0013](../../adr/0013-service-categories-and-service-owned-workflows.md)):
+  every service belongs to one category (seeded: Income Tax, Sales Tax, Sales
+  Tax on Services, Agri. Income Tax) and has one required workflow; one workflow
+  can serve many services. Opening a case no longer asks for a workflow. The
+  form shows the service's workflow, and the case follows its latest published
+  version. Services are grouped by category on the Services page and in the
+  new-case form. The Cases and Reports pages filter by category, and each
+  workflow shows the services that use it. Administrators and managers manage
+  categories on the Services page. A category with active services cannot be
+  archived.
+
 ## Data changes
 
 - Migration `0006_tax_case_workflow.sql` (forward-only): tables
@@ -68,6 +82,15 @@ Draft until staging demonstration and Sprint Review acceptance.
   `versions` and `publish`), and `cases` (list, `queue-counts`, `assignees`,
   create, view, edit, `transitions`, `status-history`, `activity`, `archive`,
   and `checklist/:itemId/{complete,reopen,verify,reject}`).
+- TD-311: migration `0014_service_categories.sql` (forward-only) adds
+  `service_categories` with four seeded rows, renames
+  `service_types.default_workflow_template_id` to `workflow_template_id` and
+  makes it required, and adds a required `service_types.category_id`, with
+  triggers that keep active services in active categories and on published
+  workflows. It requires an empty service catalog. New API:
+  `service-categories` (list, create, view, edit, `archive`, `restore`). The
+  case-create request drops `workflowVersionId`, and the service request uses
+  `categoryId` and `workflowTemplateId`.
 
 ## Operational actions
 
@@ -76,6 +99,9 @@ Draft until staging demonstration and Sprint Review acceptance.
 2. After deploying, a manager signs in, creates and publishes a workflow, then
    creates a service that uses it. Cases cannot be opened until both exist.
 3. Use synthetic client data only until TD-709 and TD-710 pass.
+4. TD-311: reset the local and staging databases (the service catalog must be
+   empty), then apply migration `0014`. No new secrets are needed. Recreate the
+   training workflow and services, now each in a category.
 
 ## Known limitations
 

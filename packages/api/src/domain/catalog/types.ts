@@ -11,7 +11,8 @@ export interface ServiceTypeRecord {
   readonly defaultFeeMinor: number;
   readonly defaultDeadlineOffsetDays: number;
   readonly duplicateCasePolicy: DuplicateCasePolicy;
-  readonly defaultWorkflowTemplateId: string | null;
+  readonly categoryId: string;
+  readonly workflowTemplateId: string;
   readonly createdBy: string | null;
   /** Archive timestamp; `null` while the service is active. */
   readonly deletedAt: string | null;
@@ -26,7 +27,27 @@ export interface ServiceTypeChanges {
   readonly defaultFeeMinor: number;
   readonly defaultDeadlineOffsetDays: number;
   readonly duplicateCasePolicy: DuplicateCasePolicy;
-  readonly defaultWorkflowTemplateId: string | null;
+  readonly categoryId: string;
+  readonly workflowTemplateId: string;
+}
+
+export interface ServiceCategoryRecord {
+  readonly id: string;
+  readonly name: string;
+  readonly description: string;
+  readonly sortOrder: number;
+  readonly createdBy: string | null;
+  /** Archive timestamp; `null` while the category is active. */
+  readonly deletedAt: string | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+  readonly version: number;
+}
+
+export interface ServiceCategoryChanges {
+  readonly name: string;
+  readonly description: string;
+  readonly sortOrder: number;
 }
 
 export interface WorkflowTemplateRecord {

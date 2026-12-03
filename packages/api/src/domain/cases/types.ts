@@ -118,6 +118,11 @@ export interface CaseQueryFilter {
   /** Assignment rule: when set, only cases this user is assigned to. */
   readonly restrictToAssignedUserId: string | null;
   readonly serviceTypeId: string | null;
+  /**
+   * Category filter (TD-311): the services currently in the category, resolved
+   * by the service. `null` or absent means no category filter.
+   */
+  readonly categoryServiceTypeIds?: readonly string[] | null;
   readonly statusKey: string | null;
   readonly primaryConsultantUserId: string | null;
   readonly reviewerUserId: string | null;
@@ -237,6 +242,8 @@ export function matchesCaseFilter(
   }
   return (
     (filter.serviceTypeId === null || record.serviceTypeId === filter.serviceTypeId) &&
+    (filter.categoryServiceTypeIds == null ||
+      filter.categoryServiceTypeIds.includes(record.serviceTypeId)) &&
     (filter.statusKey === null || record.currentStatusKey === filter.statusKey) &&
     (filter.primaryConsultantUserId === null ||
       record.primaryConsultantUserId === filter.primaryConsultantUserId) &&
