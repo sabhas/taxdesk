@@ -60,6 +60,10 @@
     {
       "name": "0015_client_types_and_aop_members.sql",
       "checksum": "396ef3d17f683775d9ecab89e3e6045e67a695ccdd41e6c41980b670a1dd0d4a"
+    },
+    {
+      "name": "0016_default_services_and_workflows.sql",
+      "checksum": "6a4389e6273407c0cd72ae1162a500a2b92b7e77a131bb59aa311ce240bc233e"
     }
   ]
 }

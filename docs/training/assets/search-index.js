@@ -758,11 +758,15 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Services and workflows",
   "url": "staff/services-workflows.html",
   "track": "Staff",
-  "keywords": "Set these up before anyone opens a case. A workflow defines the statuses and checklist a case follows. A service is something the firm sells (for example \"Individual income tax return\"), with a default fee and deadline. Every service belongs to one category and has one workflow. One workflow can serve many services. Staff never choose a workflow when they open a case: the case follows its service's workflow. in_review",
+  "keywords": "Set these up before anyone opens a case. A workflow defines the statuses and checklist a case follows. A service is something the firm sells (for example \"Individual income tax return\"), with a default fee and deadline. Every service belongs to one category and has one workflow. One workflow can serve many services. Staff never choose a workflow when they open a case: the case follows its service's workflow. 0016 in_review",
   "sections": [
    [
+    "defaults",
+    "Default services and workflows"
+   ],
+   [
     "order",
-    "Setup order"
+    "Setup order for a new service"
    ],
    [
     "workflows",

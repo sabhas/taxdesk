@@ -16,7 +16,12 @@ import { buildDependencies, type AppDependencies } from '../dependencies.js';
 import { BootstrapService } from '../domain/auth/bootstrap-service.js';
 import { matchesCaseFilter, type CaseQueryFilter } from '../domain/cases/types.js';
 import { seedVerifiedDocumentsForCase } from '../testing/document-fixtures.js';
-import { CASE_VIEWS, STARTER_WORKFLOW_DEFINITION } from '@taxdesk/shared';
+import {
+  CASE_VIEWS,
+  STARTER_WORKFLOW_DEFINITION,
+  validateWorkflowDefinition,
+  WorkflowDefinitionSchema,
+} from '@taxdesk/shared';
 import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
 
 const connectionString =
@@ -1066,6 +1071,32 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
       const blocked = creates.find((result) => result.status === 'rejected');
       expect(blocked?.status === 'rejected' ? blocked.reason : null).toMatchObject({
         code: 'CASE_DUPLICATE_BLOCKED',
+      });
+    });
+
+    it('seeds the default services on valid published workflows (migration 0016)', async () => {
+      const services = await executor.query(
+        `SELECT s.name, c.name AS category, v.definition
+         FROM service_types s
+         JOIN service_categories c ON c.id = s.category_id
+         JOIN workflow_template_versions v
+           ON v.template_id = s.workflow_template_id AND v.state = 'published'
+         WHERE s.created_by IS NULL AND s.deleted_at IS NULL`,
+      );
+      const perCategory = new Map<string, number>();
+      for (const row of services) {
+        const category = String(row['category']);
+        perCategory.set(category, (perCategory.get(category) ?? 0) + 1);
+        // Every name carries its category prefix, so names stay unique across categories.
+        expect(String(row['name']).startsWith(`${category} - `)).toBe(true);
+        const definition = WorkflowDefinitionSchema.parse(row['definition']);
+        expect(validateWorkflowDefinition(definition)).toEqual([]);
+      }
+      expect(Object.fromEntries(perCategory)).toEqual({
+        'Income Tax': 16,
+        'Sales Tax': 14,
+        'Sales Tax on Services': 5,
+        'Agri. Income Tax': 3,
       });
     });
 

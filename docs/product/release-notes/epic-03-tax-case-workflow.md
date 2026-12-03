@@ -102,6 +102,9 @@ Draft until staging demonstration and Sprint Review acceptance.
 4. TD-311: reset the local and staging databases (the service catalog must be
    empty), then apply migration `0014`. No new secrets are needed. Recreate the
    training workflow and services, now each in a category.
+5. Migration `0016` seeds 11 default workflows and 38 services (Income Tax,
+   Sales Tax, Sales Tax on Services, Agri. Income Tax). It is safe on a
+   database that already has services. Review fees, which start at zero.
 
 ## Known limitations
 

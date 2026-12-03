@@ -287,6 +287,14 @@ shipped. See [ADR 0013](../adr/0013-service-categories-and-service-owned-workflo
   name), `version`, and `deleted_at`. Categories are never deleted (trigger).
   The migration seeds Income Tax, Sales Tax, Sales Tax on Services, and Agri.
   Income Tax with fixed IDs and sort orders 10–40.
+- Migration `0016_default_services_and_workflows.sql` seeds the firm's standard
+  catalog: 11 shared `Default - ...` workflow templates, each published as
+  version 1, and 38 services across the four categories (16, 14, 5, and 3). Service
+  names carry their category prefix (`Income Tax - ITR Original`) because active
+  service names are unique across the catalog. Fees start at 0 with a 30-day
+  deadline and the `warn` duplicate policy. Each row is inserted only if no
+  active row of that name exists, so it is safe on a non-empty catalog, and
+  seeded rows are ordinary rows that managers may edit or archive.
 - An active service always points at an active category. A trigger on
   `service_categories` refuses to archive a category with active services, and
   a trigger on `service_types` share-locks the category and refuses an active

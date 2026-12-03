@@ -360,6 +360,7 @@ window.TAXDESK_UAT = [
         title: 'Service categories and service-owned workflows',
         cases: [
           ['Seeded categories are listed', 'manager', 'pos', 'Fresh database', ['Services → Categories section'], 'Income Tax, Sales Tax, Sales Tax on Services, Agri. Income Tax, in that order'],
+          ['Default services are pre-loaded', 'manager', 'pos', 'Fresh database after migration 0016', ['Services', 'Workflows'], '38 services: 16 Income Tax, 14 Sales Tax, 5 Sales Tax on Services, 3 Agri. Income Tax, each named "<category> - <service>"; 11 "Default - ..." workflows, each listing the services that use it'],
           ['Add and reorder a category', 'manager', 'pos', '—', ['New category "Corporate Tax", display order 5 → Create category'], 'Listed first in Categories and in the service form'],
           ['Service needs a category and a workflow', 'manager', 'neg', '—', ['New service; leave Category and Workflow empty → Create service'], '"Choose a category." and "Choose a workflow."; nothing saved'],
           ['Unpublished workflow is not offered', 'manager', 'neg', 'A template with only a draft', ['New service → open the Workflow list'], 'The draft-only template is not listed'],

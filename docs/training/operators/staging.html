@@ -95,6 +95,12 @@ DATABASE_URL="…same…" pnpm ci:db-posture</code></pre>
                 no clients when TD-208 shipped, so it applies directly; if it stops, reset staging
                 the same way as for <code>0014</code>.
               </p>
+              <p>
+                <strong>Migration 0016 seeds the default catalog.</strong> It adds 38 services in
+                the four categories and 11 shared "Default - ..." workflows. It is safe on a
+                database that already has services: a row is skipped when an active one has the
+                same name.
+              </p>
             </li>
             <li>
               <strong>Deploy the API.</strong> Run <code>pnpm deploy:api:staging</code> and check

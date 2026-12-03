@@ -27,7 +27,21 @@
             case: the case follows its service's workflow.
           </p>
 
-          <h2 id="order">Setup order</h2>
+          <h2 id="defaults">Default services and workflows</h2>
+          <p>
+            A new database already holds the firm's standard catalog (migration
+            <code>0016</code>): 38 services and 11 published workflows named
+            <strong>Default - ...</strong> (Registration, Return filing, Revised return, Audit,
+            Recovery proceedings, Rectification, Refund, Appeal, Reference to court, FTO matter,
+            and General matter). Service names start with their category, for example
+            <strong>Income Tax - ITR Original</strong>, because a service name can be used only
+            once. Fees start at zero with a 30-day deadline, so set them under
+            <span class="ui">Edit</span> before billing. You can edit, archive, or re-point any
+            of them to another workflow, and publish new workflow versions; changes never touch
+            cases already open.
+          </p>
+
+          <h2 id="order">Setup order for a new service</h2>
           <ol class="steps">
             <li>Create a workflow template and <strong>publish</strong> a version.</li>
             <li>
