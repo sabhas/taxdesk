@@ -20,3 +20,4 @@ Each epic is a bounded product capability. Each numbered story must fit in one s
 | 6 | [Dashboard and operations](epic-06-dashboard-and-operations.md) | not_started |
 | 7 | [Migration, security, and recovery](epic-07-migration-security-and-recovery.md) | not_started |
 | 8 | [Pilot and production launch](epic-08-pilot-and-production-launch.md) | not_started |
+| 9 | [Basic bookkeeping](epic-09-bookkeeping.md) | draft |
