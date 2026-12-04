@@ -104,6 +104,96 @@ foundation for every later web feature. The decision is recorded in
 - [ ] Ask for confirmation before an action that revokes a user's access.
 - [ ] Validate the screens visually on staging at desktop and phone widths.
 
+## Self-hosted distribution — 27 points
+
+**Added 2026-11-20; unscheduled, awaiting Sprint Review.** TaxDesk is now a
+product installed once per firm on a server, replacing Cloudflare Pages,
+Workers and Hyperdrive. The decisions are recorded in
+[ADR 0018](../../adr/0018-self-hosted-distributable-deployment.md) and
+[ADR 0019](../../adr/0019-per-install-backups.md). Deliver TD-008 to TD-014 in
+order, before Epic 8. The current Cloudflare staging keeps running until
+TD-013 replaces it.
+
+Every story also updates, in the same change, the technical docs, runbooks,
+`docs/training/` pages, `assets/uat-data.js` scenarios and `README.md` commands
+it affects, and rebuilds the training search index after adding or renaming a
+page or heading.
+
+### TD-008 — Node.js runtime — 5 points
+
+**User story:** As an operator, I want the API and web app to run as one ordinary Node.js process so that TaxDesk runs on any server without Cloudflare.
+
+- [ ] Run the existing Hono app under `@hono/node-server`, reading configuration from `process.env` validated at startup; replace the Hyperdrive binding with `DATABASE_URL` and one shared postgres-js pool with TLS configurable per install.
+- [ ] Serve `/api/*`, `/health` and the built web app from the same origin, with client-side routes falling back to the app shell.
+- [ ] Serve the staff help at `/help/` only after the API confirms the session, with the same behavior the Pages Function has today (signed-out redirect, unpublished pages return no guide content).
+- [ ] Send every header from `packages/web/public/_headers` (content security policy, frame, content-type, referrer, permissions and opener policies) from Hono middleware, covered by tests.
+- [ ] Read the client IP only from the one header the configured proxy sets; ignore other forwarded-IP headers. Cover the login throttle with a forged-header test.
+- [ ] Run the daily sales tax return job (`runScheduledSalesTaxJob`, Epic 10) at 00:05 `Asia/Karachi` from an in-process timer in place of the Workers `scheduled()` handler and cron trigger, with the same behavior and tests, and a missed day repaired by the next run.
+- [ ] On `SIGTERM`, stop accepting requests, finish in-flight requests, and close the database pool.
+- [ ] Replace `wrangler dev` with a Node dev server on port 8787 and add `docker-compose.dev.yml` for local PostgreSQL 17; the Vite proxy works unchanged.
+- [ ] `pnpm verify` and `pnpm test:api-db` pass against the Node entry point.
+
+### TD-009 — Container image and install stack — 3 points
+
+**User story:** As an operator, I want one versioned image and a Compose stack so that every install runs the same software the same way.
+
+- [ ] Build one multi-stage image containing the API, the built web app, the migration runner and the operator CLIs, running as a non-root user.
+- [ ] Provide a Compose project with `app`, `postgres:17` (internal network only, no published port, named volume), `caddy` and a scheduled `backup` service.
+- [ ] Support the `direct` edge mode (Caddy obtains Let's Encrypt certificates) and the `cloudflare` edge mode (Full (strict) TLS, `CF-Connecting-IP` trusted only from Cloudflare's ranges).
+- [ ] Run CI's PostgreSQL service on version 17.
+- [ ] Show that `docker compose up` on a clean machine passes `/health`, and that the response headers and client-IP handling match TD-008's tests through Caddy.
+
+### TD-010 — Provisioning and `taxdesk install` — 5 points
+
+**User story:** As an operator, I want to provision a server and install TaxDesk for a new firm with two commands so that onboarding is repeatable and hard to get wrong.
+
+- [ ] `infra/provision.sh` and a cloud-init file set up Ubuntu 24.04 LTS: non-root deploy user, SSH by key only, automatic security updates, a firewall for the chosen edge mode, and Docker. Running the script again on a provisioned server changes nothing.
+- [ ] `taxdesk install` asks for the domain, edge mode, backup target, image pull token, OneDrive app credentials and Turnstile keys; generates every encryption key; and writes a root-only (`chmod 600`) env file. Secrets are never printed or logged.
+- [ ] `taxdesk install` starts the stack, runs the migrations and `auth:bootstrap`, and prints the first administrator invitation.
+- [ ] `taxdesk doctor` reports the version, migration status, disk space, certificate expiry and last backup, and exits non-zero on any failure.
+- [ ] The CLI reuses the existing `packages/platform` operations code (`ops-cli.ts`, `backup.ts`, `recovery.ts`, `posture.ts`) rather than duplicating it.
+- [ ] A fresh install on a disposable server completes and its first administrator can sign in and set up MFA.
+
+### TD-011 — `taxdesk upgrade` and `rollback` — 5 points
+
+**User story:** As an operator, I want upgrades that back up first and can be undone so that a bad release never loses a firm's data.
+
+- [ ] `taxdesk upgrade <version>` refuses an image whose signature does not verify.
+- [ ] It takes an encrypted pre-upgrade backup and stops if the backup fails.
+- [ ] It pulls the pinned image, runs the migrations as a one-off container, replaces the app container, and waits for `/health` before reporting success.
+- [ ] If the upgrade fails before any migration runs, it returns to the previous image automatically.
+- [ ] `taxdesk rollback` restores the pre-upgrade backup and the previous image after the operator confirms, and verifies the result with a recovery snapshot.
+- [ ] Demonstrated on vendor staging: an upgrade with a deliberately failing migration, then a successful rollback.
+
+### TD-012 — Per-install backups and alerts — 3 points
+
+**User story:** As a firm owner, I want my data backed up off the server every day, in a way an attacker on the server cannot undo, so that a lost or compromised server does not lose my records.
+
+- [ ] The `backup` service runs the existing export daily to the install's own S3-compatible target (endpoint, bucket, credentials and `BACKUP_ENCRYPTION_KEY` per install).
+- [ ] The install's credential can upload but not delete or overwrite; the onboarding runbook configures bucket retention or object lock of at least 35 days, and the restore runbook is updated to match.
+- [ ] A failed or stale export, low disk space and certificate expiry raise an alert on the install's configured email or webhook channel, and appear in `taxdesk doctor`.
+- [ ] A restore from the target to a disposable install passes `restore-verify`.
+
+### TD-013 — Release pipeline and vendor staging — 3 points
+
+**User story:** As the vendor, I want CI to publish signed releases and nothing else so that installs are updated only by an operator, and every release is proven on staging first.
+
+- [ ] On a version tag, CI builds the image, signs it with cosign, pushes it to the private GitHub Container Registry, and publishes a GitHub Release with the install bundle and changelog. No workflow holds a server credential or connects to an install, and `pnpm ci:workflows` enforces that.
+- [ ] Release candidates (`vX.Y.Z-rc.N`) and final releases are distinct, and the release runbook promotes a candidate only after it passes on vendor staging.
+- [ ] Vendor staging is installed with `taxdesk install` on its own server at a hostname on the vendor's domain, and `ci:staging-smoke` passes against it.
+- [ ] Vendor staging's OneDrive redirect URI and Turnstile widget are configured, and the UAT testers are given the new URL.
+
+### TD-014 — Remove Cloudflare — 3 points
+
+**User story:** As an engineer, I want the Cloudflare code and workflows gone so that there is one supported way to run TaxDesk.
+
+- [ ] Delete both `wrangler.toml` files (with the cron trigger), the Pages Function, `_headers`, `wrangler`, `@cloudflare/workers-types`, the Hyperdrive code path, and the `deploy:*` and `dev:api` scripts.
+- [ ] Delete `deploy-staging.yml`, `backup-export.yml` and `platform-posture.yml`; `taxdesk doctor` and install alerts cover their checks.
+- [ ] Rewrite `ci:config-posture` to check the Compose and env setup instead of `wrangler.toml`.
+- [ ] Delete the Cloudflare staging Worker, Pages project and Hyperdrive configuration after TD-013 passes.
+- [ ] Publish the new-firm onboarding runbook (server, domain, edge mode, bucket, Turnstile widget, pull token, Entra redirect URI) and a fleet inventory template.
+- [ ] Update `docs/technical/architecture.md`, `environments.md` and `ci.md`, turn `docs/guides/staging-deployment.md` into the install and upgrade guide, and remove remaining Cloudflare hosting references from `docs/training/` and `README.md`.
+
 ## Exit criteria
 
 - Staging loads a web shell that successfully receives an API health response.

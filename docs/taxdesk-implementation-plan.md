@@ -32,6 +32,8 @@ Deferred until after the first production release:
 
 ### Chosen technology
 
+> **Proposed change (2026-11-20):** [ADR 0018](adr/0018-self-hosted-distributable-deployment.md) proposes replacing the Cloudflare Pages, Workers, Hyperdrive and managed PostgreSQL choices below with a self-hosted Node.js and PostgreSQL install per firm, and [ADR 0019](adr/0019-per-install-backups.md) moves the independent backups onto each install. Once they are accepted, the ADRs take precedence over this section and the related assumptions.
+
 - Frontend: React, TypeScript, Vite, React Router, TanStack Query, React Hook Form, Zod, Tailwind CSS, and shadcn/ui.
 - Backend: TypeScript, Cloudflare Workers with Node.js compatibility, and Hono.
 - Database: separate managed PostgreSQL databases for development, staging, and production, with Drizzle ORM and versioned SQL migrations.

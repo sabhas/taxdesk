@@ -3,7 +3,7 @@ title: TaxDesk implementation backlog
 status: accepted
 version: 1.0
 owners: [product, engineering]
-last_reviewed: 2026-10-25
+last_reviewed: 2026-11-20
 related:
   - roadmap.md
   - definition-of-done.md
@@ -33,6 +33,8 @@ Implement in this order. Story points are relative sizing for one experienced en
 
 TD-007 (web UI foundation and design system, 5 points) was added to Epic 0 after Sprint 1 planning. It is unscheduled and awaits Sprint Review; see the Epic 0 PRD.
 
+TD-008–TD-014 (self-hosted distribution, 27 points) were added to Epic 0 on 2026-11-20 by [ADR 0018](../adr/0018-self-hosted-distributable-deployment.md). They replace Cloudflare hosting with a per-firm Node.js and PostgreSQL install, are delivered in order, and must finish before Sprint 14 (Epic 8). They are unscheduled; see the Epic 0 PRD.
+
 TD-806 (in-app staff help, 3 points) was added to Epic 8 on 2026-11-18. It ships the TD-805 staff guides at `/help/` inside the web app and is unscheduled; see the Epic 8 PRD.
 
 TD-207 (client groups, 5 points, Epic 2) and TD-511 (combined group invoices, 5 points, Epic 5) were added on 2026-11-21 after staging feedback. Both are unscheduled; TD-511 depends on TD-207. See the Epic 2 and Epic 5 PRDs and ADR 0010.
@@ -61,6 +63,7 @@ Domain services own business rules. Route handlers coordinate request validation
 - Do not begin production OneDrive work before TD-005 records a successful Personal-account proof of concept.
 - Do not expose a document upload, invoice finalization, payment, or import commit route without idempotency coverage.
 - Do not load real client data before TD-709 restore rehearsal and TD-710 security review pass.
+- Do not install TaxDesk for a firm before TD-008–TD-014 pass and the Product Owner has decided on point-in-time recovery (ADR 0018).
 
 Epic 9 (basic bookkeeping, TD-901–TD-910, 35 points) was added on 2026-12-04. It is unscheduled and was approved by the Product Owner on 2026-12-04; it is implemented locally (see `status.md`). See the Epic 9 PRD.
 
