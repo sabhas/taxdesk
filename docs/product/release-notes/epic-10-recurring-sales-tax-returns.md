@@ -1,7 +1,7 @@
 ---
 title: "Release note: Epic 10 recurring sales tax returns"
-status: draft
-version: 0.1
+status: accepted
+version: 1.0
 owners: [product, engineering]
 last_reviewed: 2026-12-04
 related:
@@ -12,9 +12,10 @@ related:
 
 # Release note: Epic 10 recurring sales tax returns (TD-1001–TD-1010)
 
-Implemented locally on 2026-12-04. `/verify-epic` found all 10 stories met. Not yet accepted: it awaits a
-staging deployment with migration `0018` and the cron trigger, a scheduled run
-observed on the 1st of a month, and a real-browser accessibility pass.
+Accepted by the Product Owner on 2026-12-04, after `/verify-epic` found all 10
+stories met. Waived: observing a scheduled cron run on the 1st of a month; Run now
+exercises the same job. Confirm the first scheduled run on 1 January 2027 on the
+Firm settings page.
 
 ## What users can do
 

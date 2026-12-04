@@ -1,6 +1,6 @@
 ---
 title: "Epic 10: Recurring Sales Tax Returns"
-status: approved
+status: done
 version: 0.1
 owners: [product, engineering]
 last_reviewed: 2026-12-04
