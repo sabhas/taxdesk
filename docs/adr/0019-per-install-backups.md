@@ -1,9 +1,9 @@
 ---
 title: "ADR 0019: Independent backups run on each install"
-status: proposed
+status: accepted
 version: 1.0
 owners: [product, engineering]
-last_reviewed: 2026-11-20
+last_reviewed: 2026-12-05
 related:
   - ./0009-data-import-and-independent-backups.md
   - ./0018-self-hosted-distributable-deployment.md
@@ -12,8 +12,7 @@ related:
 
 # ADR 0019: Independent backups run on each install
 
-Status is `proposed` until the Product Owner accepts it in Sprint Review. When
-accepted, it replaces decision 7 of
+Status is `accepted`: the Product Owner approved it on 2026-12-05. It replaces decision 7 of
 [ADR 0009](0009-data-import-and-independent-backups.md): where the backup job
 runs, and where its exports go. The rest of ADR 0009 stands. That includes the
 export format, AES-256-GCM encryption under `BACKUP_ENCRYPTION_KEY`, the

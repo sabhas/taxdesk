@@ -1,9 +1,9 @@
 ---
 title: "ADR 0018: Self-hosted distributable deployment on Node.js and PostgreSQL"
-status: proposed
+status: accepted
 version: 1.0
 owners: [product, engineering]
-last_reviewed: 2026-11-20
+last_reviewed: 2026-12-05
 related:
   - ../taxdesk-implementation-plan.md
   - ../product/prd/epic-00-foundation-and-platform.md
@@ -16,8 +16,7 @@ related:
 
 # ADR 0018: Self-hosted distributable deployment on Node.js and PostgreSQL
 
-Status is `proposed` until the Product Owner accepts it in Sprint Review. When
-accepted, it replaces the hosting choices in the
+Status is `accepted`: the Product Owner approved it on 2026-12-05. The Product Owner accepts that, until continuous WAL archiving is added, the recovery point is one day. Continuous archiving must be decided again before the first firm stores real data. It replaces the hosting choices in the
 [implementation plan](../taxdesk-implementation-plan.md): Cloudflare Pages,
 Cloudflare Workers, Hyperdrive and managed PostgreSQL.
 
