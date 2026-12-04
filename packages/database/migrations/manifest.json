@@ -64,6 +64,10 @@
     {
       "name": "0016_default_services_and_workflows.sql",
       "checksum": "6a4389e6273407c0cd72ae1162a500a2b92b7e77a131bb59aa311ce240bc233e"
+    },
+    {
+      "name": "0017_basic_bookkeeping.sql",
+      "checksum": "2df7d1afbc418683a0002ae3b0d105789f990c00515d5e6b8b011266b207a6b5"
     }
   ]
 }

@@ -503,6 +503,31 @@ the `import_batch_code_seq` sequence, and the administrator-only
   `import.committed`, `import.exceptions_exported`) record batch codes, counts,
   row numbers, decisions and their reasons, and matched record codes.
 
+## Basic bookkeeping (Epic 9)
+
+Migration `0017_basic_bookkeeping.sql`. The firm's own books: single entry, cash
+basis, PKR, integer minor units. Invoice income is **not** copied; reports read
+`payments` and `payment_reversals` by received date.
+
+- `bookkeeping_settings`: singleton row with `fiscal_year_start_month` (default 7)
+  and `locked_through` (date, nullable), plus `version`. Kept separate from firm
+  settings so the books can change without touching invoicing settings (ADR 0015).
+- `bookkeeping_categories`: `kind` (`expense` or `income`), `name`, `state`
+  (`active` or `archived`), `version`. Unique on `(kind, lower(name))`. A trigger
+  refuses deletes. 14 starter rows are seeded.
+- `bookkeeping_entries`: `kind`, `status` (`draft` or `posted`), `entry_date`,
+  `category_id`, `counterparty`, `method`, `amount_minor` (> 0), optional
+  `client_id` and `case_id`, `reimbursable` (expenses only), `reverses_entry_id`,
+  `reversal_reason`, posting actor and time, `version`. A trigger makes posted rows
+  immutable and undeletable and rejects a reversal of a reversal; a unique index on
+  `reverses_entry_id` allows one reversal per entry.
+- `bookkeeping_receipts`: append-only rows linking an entry to a provider-neutral
+  document identifier, with file name, type, and size. Never edited or deleted.
+
+Permissions `bookkeeping.read`, `.manage`, `.reverse` are seeded by the same
+migration. Audit actions are `bookkeeping.*` (category, entry, receipt, period,
+report export).
+
 ## Integrity rules
 
 - Tax identifiers use encrypted ciphertext for display and an HMAC blind index for exact duplicate detection.
@@ -513,4 +538,5 @@ the `import_batch_code_seq` sequence, and the administrator-only
 - A payment reversal references one original payment and may not exceed that payment's unreversed amount.
 - Invoice balance is derived and updated atomically within the transaction that changes financial entries.
 - Documents store provider-neutral external identifiers, metadata, verification state, and linkage to client/case/checklist item; file bytes never enter PostgreSQL.
+- Posted bookkeeping entries, reversals, and receipts cannot be edited or deleted; a posted entry is corrected by one linked reversal, which counts in the period it is posted.
 - Audit events exclude raw credentials, refresh tokens, and unmasked national identifiers.

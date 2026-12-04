@@ -1,5 +1,13 @@
 /* eslint-disable @typescript-eslint/require-await, @typescript-eslint/prefer-optional-chain -- in-memory fakes implement async repository ports synchronously with explicit null checks */
 import {
+  createInMemoryBookkeepingCategoryRepository,
+  createInMemoryBookkeepingEntryRepository,
+  createInMemoryBookkeepingReceiptRepository,
+  createInMemoryBookkeepingSettingsRepository,
+  createInMemoryBookkeepingState,
+  type InMemoryBookkeepingState,
+} from './in-memory-bookkeeping.js';
+import {
   DEFAULT_FIRM_SETTINGS,
   ROLE_DEFINITIONS,
   ROLE_KEYS,
@@ -65,6 +73,7 @@ export interface InMemoryState
     InMemoryCaseState,
     InMemoryDocumentState,
     InMemoryBillingState,
+    InMemoryBookkeepingState,
     InMemoryImportState {
   firm: FirmRecord | null;
   firmLogo: FirmLogoImage | null;
@@ -113,6 +122,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     ...createInMemoryDocumentState(),
     ...createInMemoryBillingState(),
     ...createInMemoryImportState(),
+    ...createInMemoryBookkeepingState(),
   };
 
   const roles: RoleRecord[] = ROLE_KEYS.map((key) => ({
@@ -143,6 +153,10 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     | 'numberSequences'
     | 'idempotency'
     | 'billingReports'
+    | 'bookkeepingCategories'
+    | 'bookkeepingEntries'
+    | 'bookkeepingReceipts'
+    | 'bookkeepingSettings'
     | 'imports'
   > = {
     firm: {
@@ -709,6 +723,10 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     numberSequences: createInMemoryNumberSequenceRepository(state),
     idempotency: createInMemoryIdempotencyRepository(state),
     billingReports: createInMemoryBillingReportRepository(state),
+    bookkeepingCategories: createInMemoryBookkeepingCategoryRepository(state),
+    bookkeepingEntries: createInMemoryBookkeepingEntryRepository(state, state),
+    bookkeepingReceipts: createInMemoryBookkeepingReceiptRepository(state),
+    bookkeepingSettings: createInMemoryBookkeepingSettingsRepository(state),
     imports: createInMemoryImportRepository(state),
   };
 

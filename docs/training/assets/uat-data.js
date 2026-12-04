@@ -744,4 +744,104 @@ window.TAXDESK_UAT = [
       },
     ],
   },
+  {
+    epic: '9',
+    title: 'Basic bookkeeping',
+    stories: [
+      {
+        id: 'TD-901',
+        title: 'Bookkeeping contracts, permissions, and schema',
+        cases: [
+          ['Books menu follows the role', 'any', 'pos', '—', ['Sign in as Administrator, Manager, Billing, Consultant, Read-only in turn'], 'Books is in the menu for the first three only; Consultant and Read-only are refused at /books'],
+          ['Posted entry cannot be changed in the database', 'operator', 'neg', 'Test database, posted entry', ['Try to UPDATE or DELETE the posted row with SQL'], 'The trigger refuses both'],
+        ],
+      },
+      {
+        id: 'TD-902',
+        title: 'Category list',
+        cases: [
+          ['Starter categories exist', 'billing', 'pos', 'Fresh database', ['Books → Categories'], 'Expense and other-income starter categories are listed'],
+          ['Create and rename a category', 'billing', 'pos', '—', ['New category → Courier', 'Rename it'], 'Listed and renamed; audit shows both'],
+          ['Duplicate name refused', 'billing', 'neg', 'Category Rent exists', ['New category → Rent (same kind, any case)'], 'Refused beside the Name field'],
+          ['Archive keeps old entries', 'billing', 'pos', 'Posted entry in category Rent', ['Archive Rent', 'Open the entry'], 'Entry still shows Rent; Rent cannot be chosen on a new entry; Restore works'],
+          ['Manager cannot manage categories', 'manager', 'neg', '—', ['Open Categories'], 'No New category, Rename, or Archive; API returns 403'],
+        ],
+      },
+      {
+        id: 'TD-903',
+        title: 'Expense drafts and posting',
+        cases: [
+          ['Draft then post an expense', 'billing', 'pos', '—', ['Expenses → New expense → fill → Save draft', 'Post → Post entry'], 'Status Posted; appears in the profit and loss'],
+          ['Posted entry cannot be edited or deleted', 'billing', 'neg', 'Posted entry', ['Look for Edit and Delete draft'], 'Neither is offered; direct API calls are refused'],
+          ['Zero amount refused', 'billing', 'neg', '—', ['Save a draft with amount 0'], 'Refused with a message'],
+          ['Double post records once', 'billing', 'neg', 'Draft', ['Double-click Post entry (or retry after a timeout)'], 'One posting; the report counts it once'],
+          ['Changed draft is not overwritten', 'billing', 'neg', 'Same draft open in two windows', ['Edit and save in one window', 'Post in the other'], 'Second window is told to refresh and review'],
+          ['Vendor suggestions', 'billing', 'pos', 'Earlier entries from a vendor', ['New expense → type the first letters of the vendor'], 'Previous vendor names are suggested'],
+          ['Reimbursable cost linked to a client', 'billing', 'pos', '—', ['New expense, tick Reimbursable, choose client and case', 'Post'], 'Appears in Unbilled reimbursable costs'],
+        ],
+      },
+      {
+        id: 'TD-904',
+        title: 'Receipt attachments',
+        cases: [
+          ['Attach and download a receipt', 'billing', 'pos', 'Entry; storage connected', ['Attach a receipt (PDF)', 'Download it'], 'File matches; download is audited'],
+          ['Receipt on a posted entry', 'billing', 'pos', 'Posted expense', ['Attach a receipt'], 'Allowed; the entry itself is unchanged'],
+          ['Wrong file type refused', 'billing', 'neg', '—', ['Attach a renamed .exe as .pdf'], 'Refused: type is checked from the contents'],
+          ['Storage disconnected', 'billing', 'neg', 'Storage disconnected', ['Attach a receipt'], 'Clear message to reconnect storage; entry unchanged'],
+        ],
+      },
+      {
+        id: 'TD-905',
+        title: 'Other income',
+        cases: [
+          ['Record other income', 'billing', 'pos', '—', ['Other income → New other income → Save draft → Post'], 'Counted under other income in the profit and loss'],
+          ['No double counting of invoices', 'billing', 'pos', 'Invoice payment received', ['Compare Other income with Reports'], 'The payment is in the report once, and not in the Other income list; the form says so'],
+        ],
+      },
+      {
+        id: 'TD-906',
+        title: 'Reverse a posted entry',
+        cases: [
+          ['Manager reverses with a reason', 'manager', 'pos', 'Posted expense', ['Open entry → Reverse → reason → Reverse entry'], 'Linked reversal dated today; original stays; net effect zero'],
+          ['Billing cannot reverse', 'billing', 'neg', 'Posted entry', ['Look for Reverse'], 'Not available; API returns 403'],
+          ['Reverse once only', 'manager', 'neg', 'Already reversed entry', ['Try to reverse the entry, then the reversal'], 'Both refused'],
+        ],
+      },
+      {
+        id: 'TD-907',
+        title: 'Fiscal year and period lock',
+        cases: [
+          ['Locked period refuses posting', 'admin', 'neg', 'Locked through 31 May', ['Post a draft dated 20 May'], 'Refused naming the lock date; the draft is kept'],
+          ['Only administrators set the lock', 'manager', 'neg', '—', ['Books → Reports'], 'No lock controls; API returns 403'],
+          ['Fiscal year start moves quick ranges', 'admin', 'pos', '—', ['Set the fiscal year to start in January', 'Reports → This fiscal year'], 'The range starts on 1 January'],
+        ],
+      },
+      {
+        id: 'TD-908',
+        title: 'Reports',
+        cases: [
+          ['Profit and loss reconciles', 'manager', 'pos', 'Invoice payments, other income, expenses in one month', ['Reports → This month'], 'Income less expenses equals Net result; invoice payments match the billing report'],
+          ['Reversal counts when posted', 'manager', 'pos', 'Expense reversed in a later month', ['Compare the two months'], 'Original in its month; the reversal in the later month'],
+          ['Drafts excluded', 'manager', 'pos', 'A draft expense', ['Reports'], 'The draft is in no total'],
+        ],
+      },
+      {
+        id: 'TD-909',
+        title: 'CSV export',
+        cases: [
+          ['CSV matches the screen', 'manager', 'pos', 'Report shown', ['Export profit and loss CSV'], 'Same figures and period as the screen; export audited'],
+          ['Spreadsheet formulas are neutralised', 'billing', 'neg', 'Vendor named =1+1', ['Export the unbilled CSV'], 'The cell is text, not a formula'],
+        ],
+      },
+      {
+        id: 'TD-910',
+        title: 'Books area and help',
+        cases: [
+          ['Keyboard and screen reader use', 'any', 'pos', '—', ['Do the draft, post, and reverse flow with the keyboard only'], 'Every control reachable; errors announced'],
+          ['Failure shows a reference', 'billing', 'neg', 'API unavailable', ['Open Expenses'], 'Plain message with a reference ID and a way to retry'],
+          ['Help link opens the Books guide', 'billing', 'pos', '—', ['Books → Help'], 'The Books guide page opens'],
+        ],
+      },
+    ],
+  },
 ];

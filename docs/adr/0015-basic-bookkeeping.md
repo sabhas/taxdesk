@@ -1,6 +1,6 @@
 ---
 title: "ADR 0015: Basic bookkeeping"
-status: proposed
+status: accepted
 version: 0.1
 owners: [product, engineering]
 last_reviewed: 2026-12-04
@@ -13,7 +13,7 @@ related:
 
 # ADR 0015: Basic bookkeeping
 
-Status is `proposed` until the Product Owner accepts Epic 9.
+Status is `accepted`: the Product Owner approved Epic 9 and this ADR on 2026-12-04.
 
 ## Context
 
@@ -49,6 +49,13 @@ record, not full accounting.
 10. **Permissions.** New `bookkeeping.read`, `bookkeeping.manage`, and
     `bookkeeping.reverse`. They are separate from `billing.*` because the books
     show firm costs that billing staff may not otherwise see.
+
+## Implementation notes (2026-12-04)
+
+- The fiscal-year start and lock date live in a dedicated singleton table,
+  `bookkeeping_settings`, not in firm settings. This keeps the books self-contained
+  and lets the administrator-only lock use its own `If-Match` version. The decision
+  text above said "firm setting"; the behavior is unchanged.
 
 ## Consequences
 

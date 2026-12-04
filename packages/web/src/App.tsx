@@ -10,6 +10,7 @@ import { ErrorAlert, LoadingMessage, PermissionDenied } from './components/feedb
 import { AuthHeading, AuthLayout } from './components/layout/AuthLayout.js';
 import { ActivationPage } from './pages/ActivationPage.js';
 import { AuditPage } from './pages/AuditPage.js';
+import { BooksPage } from './pages/books/BooksPage.js';
 import { InvoiceDetailPage } from './pages/billing/InvoiceDetailPage.js';
 import { InvoicesPage } from './pages/billing/InvoicesPage.js';
 import { CaseCreatePage } from './pages/cases/CaseCreatePage.js';
@@ -46,6 +47,7 @@ const PAGES: Readonly<Record<string, ReactNode>> = {
   [ROUTE_PATHS.clients]: <ClientsPage />,
   [ROUTE_PATHS.cases]: <CasesPage />,
   [ROUTE_PATHS.invoices]: <InvoicesPage />,
+  [ROUTE_PATHS.books]: <BooksPage section="expenses" />,
   [ROUTE_PATHS.reports]: <ReportsPage section="cases" />,
   [ROUTE_PATHS.services]: <ServicesPage />,
   [ROUTE_PATHS.workflows]: <WorkflowsPage />,
@@ -266,6 +268,24 @@ function AppContent() {
           path={`${ROUTE_PATHS.invoices}/:invoiceId`}
           element={can('billing.read') ? <InvoiceDetailPage /> : <PermissionDenied />}
         />
+        {(
+          [
+            [ROUTE_PATHS.booksIncome, 'income', 'Other income'],
+            [ROUTE_PATHS.booksCategories, 'categories', 'Book categories'],
+            [ROUTE_PATHS.booksReports, 'reports', 'Book reports'],
+          ] as const
+        ).map(([path, section, title]) => (
+          <Route
+            key={path}
+            path={path}
+            element={
+              <>
+                <DocumentTitle title={title} />
+                <BooksPage section={section} />
+              </>
+            }
+          />
+        ))}
         <Route
           path={ROUTE_PATHS.reportsWorkload}
           element={

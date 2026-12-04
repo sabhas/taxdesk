@@ -83,7 +83,19 @@ import type {
   ImportRowRecord,
   ImportRowTotals,
 } from '../domain/imports/types.js';
-import type { BillingPdfState, ImportKind, WorkflowDefinition } from '@taxdesk/shared';
+import type {
+  CategoryRecord,
+  DraftChanges,
+  EntryListFilter,
+  EntryPage,
+  EntryRecord,
+  EntryTotalRow,
+  EntryWrite,
+  ReceiptRecord,
+  SettingsRecord,
+  UnbilledReimbursableRow,
+} from '../domain/bookkeeping/types.js';
+import type { BillingPdfState, EntryKind, ImportKind, WorkflowDefinition } from '@taxdesk/shared';
 
 export interface PaginatedAuditEvents {
   readonly events: readonly AuditEventRecord[];
@@ -721,6 +733,96 @@ export interface BillingReportRepository {
   }>;
 }
 
+/** Raised when an entry already has its one reversal (the database backstop). */
+export class DuplicateReversalError extends Error {
+  constructor() {
+    super('This entry has already been reversed.');
+    this.name = 'DuplicateReversalError';
+  }
+}
+
+export interface BookkeepingCategoryRepository {
+  /** Throws `DuplicateNameError` when the kind already has a category of that name. */
+  create(record: CategoryRecord): Promise<void>;
+  findById(id: string): Promise<CategoryRecord | null>;
+  list(filter: {
+    readonly kind: EntryKind | null;
+    readonly state: 'active' | 'archived' | 'all';
+  }): Promise<CategoryRecord[]>;
+  /** Renames; throws `DuplicateNameError`. `null` on a stale version. */
+  rename(input: {
+    readonly id: string;
+    readonly name: string;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<CategoryRecord | null>;
+  setArchived(input: {
+    readonly id: string;
+    readonly archivedAt: string | null;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<CategoryRecord | null>;
+}
+
+export interface BookkeepingEntryRepository {
+  /** Inserts a draft, or a posted reversal. Throws `DuplicateReversalError`. */
+  create(record: EntryWrite): Promise<void>;
+  findById(id: string): Promise<EntryRecord | null>;
+  /** Reads and row-locks an entry for the rest of the transaction. */
+  lockById(id: string): Promise<EntryRecord | null>;
+  /** The reversal entry of `id`, if any. */
+  findReversalOf(id: string): Promise<EntryRecord | null>;
+  /** Edits a draft; `null` on a stale version or when the entry is not a draft. */
+  updateDraft(input: {
+    readonly id: string;
+    readonly changes: DraftChanges;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<EntryRecord | null>;
+  /** Deletes a draft; `false` on a stale version or when the entry is not a draft. */
+  deleteDraft(input: { readonly id: string; readonly expectedVersion: number }): Promise<boolean>;
+  /** Posts a draft; `null` on a stale version or when the entry is not a draft. */
+  post(input: {
+    readonly id: string;
+    readonly postedBy: string;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<EntryRecord | null>;
+  /** Newest first (`entryDate` desc, `id` desc). */
+  list(filter: EntryListFilter): Promise<EntryPage>;
+  counterpartySuggestions(input: {
+    readonly kind: EntryKind;
+    readonly prefix: string;
+    readonly limit: number;
+  }): Promise<string[]>;
+  /** Posted entries by month, kind, and category; reversals subtract. */
+  totals(input: { readonly from: string; readonly to: string }): Promise<EntryTotalRow[]>;
+  unbilledReimbursable(input: {
+    readonly from: string;
+    readonly to: string;
+  }): Promise<UnbilledReimbursableRow[]>;
+}
+
+export interface BookkeepingReceiptRepository {
+  create(record: ReceiptRecord): Promise<void>;
+  findById(id: string): Promise<ReceiptRecord | null>;
+  /** Oldest first. */
+  listForEntry(entryId: string): Promise<ReceiptRecord[]>;
+}
+
+export interface BookkeepingSettingsRepository {
+  get(): Promise<SettingsRecord>;
+  /** Reads and row-locks the settings for the rest of the transaction. */
+  lock(): Promise<SettingsRecord>;
+  update(input: {
+    readonly fiscalYearStartMonth: number;
+    readonly lockedThrough: string | null;
+    readonly updatedBy: string;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<SettingsRecord | null>;
+}
+
 export interface PaymentRepository {
   create(record: PaymentRecord): Promise<void>;
   findById(id: string): Promise<PaymentRecord | null>;
@@ -886,6 +988,10 @@ export interface Repositories {
   readonly numberSequences: NumberSequenceRepository;
   readonly idempotency: IdempotencyRepository;
   readonly billingReports: BillingReportRepository;
+  readonly bookkeepingCategories: BookkeepingCategoryRepository;
+  readonly bookkeepingEntries: BookkeepingEntryRepository;
+  readonly bookkeepingReceipts: BookkeepingReceiptRepository;
+  readonly bookkeepingSettings: BookkeepingSettingsRepository;
   readonly imports: ImportRepository;
 }
 

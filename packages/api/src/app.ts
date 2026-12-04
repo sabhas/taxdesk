@@ -24,6 +24,7 @@ import { userRoutes } from './routes/users.js';
 import { storageRoutes } from './routes/storage.js';
 import { documentRoutes } from './routes/documents.js';
 import { billingRoutes } from './routes/billing.js';
+import { bookkeepingRoutes } from './routes/bookkeeping.js';
 import { reportRoutes } from './routes/reports.js';
 import { importRoutes } from './routes/imports.js';
 import type { AppEnv } from './types.js';
@@ -52,6 +53,7 @@ const PROTECTED_PREFIXES = [
   '/api/v1/documents/*',
   '/api/v1/invoices/*',
   '/api/v1/payments/*',
+  '/api/v1/bookkeeping/*',
   '/api/v1/dashboard/*',
   '/api/v1/reports/*',
   '/api/v1/imports/*',
@@ -124,6 +126,7 @@ export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
   app.route('/api/v1', storageRoutes);
   app.route('/api/v1', documentRoutes);
   app.route('/api/v1', billingRoutes);
+  app.route('/api/v1', bookkeepingRoutes);
   app.route('/api/v1', reportRoutes);
   app.route('/api/v1', importRoutes);
 

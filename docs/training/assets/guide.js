@@ -38,6 +38,7 @@
         { url: 'staff/cases.html', title: 'Tax cases' },
         { url: 'staff/documents.html', title: 'Documents' },
         { url: 'staff/billing.html', title: 'Invoices and payments' },
+        { url: 'staff/bookkeeping.html', title: 'Books (expenses and other income)' },
         { url: 'staff/dashboard-reports.html', title: 'Dashboard and reports' },
         { url: 'staff/data-import.html', title: 'Data import' },
         { url: 'staff/quick-reference.html', title: 'Role quick-reference cards' },

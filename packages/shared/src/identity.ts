@@ -39,6 +39,12 @@ export interface RoleDefinition {
  * `billing.payments.reverse` (administrator and manager) reverses a recorded
  * payment; it is separate from `billing.manage`, which records payments.
  *
+ * `bookkeeping.read` (administrator, manager, billing) opens the firm's books;
+ * `bookkeeping.manage` (administrator, billing) drafts and posts entries and
+ * manages categories; `bookkeeping.reverse` (administrator, manager) corrects a
+ * posted entry. They are separate from `billing.*` because the books show firm
+ * costs billing staff may not otherwise see (ADR 0015).
+ *
  * `storage.manage` (administrator only) connects, checks, and disconnects the
  * document storage provider and runs provider reconciliation.
  *
@@ -66,6 +72,9 @@ export const PERMISSION_KEYS = [
   'billing.read',
   'billing.manage',
   'billing.payments.reverse',
+  'bookkeeping.read',
+  'bookkeeping.manage',
+  'bookkeeping.reverse',
   'reports.read',
   'dashboard.read',
   'imports.manage',
@@ -106,6 +115,8 @@ export const ROLE_DEFINITIONS: Readonly<Record<RoleKey, RoleDefinition>> = {
       'documents.manage',
       'billing.read',
       'billing.payments.reverse',
+      'bookkeeping.read',
+      'bookkeeping.reverse',
       'reports.read',
       'dashboard.read',
     ],
@@ -135,6 +146,8 @@ export const ROLE_DEFINITIONS: Readonly<Record<RoleKey, RoleDefinition>> = {
       'cases.read_all',
       'billing.read',
       'billing.manage',
+      'bookkeeping.read',
+      'bookkeeping.manage',
       'reports.read',
       'dashboard.read',
     ],

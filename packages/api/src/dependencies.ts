@@ -22,6 +22,7 @@ import { createTurnstileVerifier, type TurnstileVerifier } from './domain/auth/t
 import { StorageConnectionService } from './domain/storage/storage-connection-service.js';
 import { DocumentService } from './domain/documents/document-service.js';
 import { BillingService } from './domain/billing/billing-service.js';
+import { BookkeepingService } from './domain/bookkeeping/bookkeeping-service.js';
 import { BillingDocumentService } from './domain/billing/billing-documents.js';
 import { InvoiceShareService } from './domain/billing/invoice-sharing.js';
 import { AuditExplorerService } from './domain/reports/audit-explorer-service.js';
@@ -59,6 +60,7 @@ export interface AppDependencies {
   readonly storageConnectionService: StorageConnectionService;
   readonly documentService: DocumentService;
   readonly billingService: BillingService;
+  readonly bookkeepingService: BookkeepingService;
   readonly billingDocumentService: BillingDocumentService;
   readonly invoiceShareService: InvoiceShareService;
   readonly reportService: ReportService;
@@ -246,6 +248,12 @@ export function composeDependencies(options: ComposeDependenciesOptions): AppDep
     storageConnectionService,
     documentService,
     billingService,
+    bookkeepingService: new BookkeepingService({
+      repositories,
+      unitOfWork,
+      clock,
+      storage: options.storageGateway ?? storageConnectionService,
+    }),
     reportService: new ReportService({
       repositories,
       unitOfWork,

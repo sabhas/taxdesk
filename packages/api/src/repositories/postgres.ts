@@ -1,3 +1,9 @@
+import {
+  createPostgresBookkeepingCategoryRepository,
+  createPostgresBookkeepingEntryRepository,
+  createPostgresBookkeepingReceiptRepository,
+  createPostgresBookkeepingSettingsRepository,
+} from './postgres-bookkeeping.js';
 import { BUILT_IN_ROLES, PERMISSION_KEYS, type UserStatus } from '@taxdesk/shared';
 import type { SqlExecutor, SqlRow } from '@taxdesk/database';
 import type {
@@ -899,6 +905,10 @@ export function createPostgresRepositories(executor: SqlExecutor): Repositories 
     numberSequences: createPostgresNumberSequenceRepository(executor),
     idempotency: createPostgresIdempotencyRepository(executor),
     billingReports: createPostgresBillingReportRepository(executor),
+    bookkeepingCategories: createPostgresBookkeepingCategoryRepository(executor),
+    bookkeepingEntries: createPostgresBookkeepingEntryRepository(executor),
+    bookkeepingReceipts: createPostgresBookkeepingReceiptRepository(executor),
+    bookkeepingSettings: createPostgresBookkeepingSettingsRepository(executor),
     imports: createPostgresImportRepository(executor),
     loginAttempts: {
       record: async (record) => {

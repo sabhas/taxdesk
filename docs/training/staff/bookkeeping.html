@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Books (expenses and other income) · TaxDesk Training</title>
+    <link rel="stylesheet" href="../assets/guide.css" />
+  </head>
+  <body data-root="../" data-page="staff/bookkeeping.html">
+    <a class="skip-link" href="#main">Skip to content</a>
+    <header class="topbar" id="topbar"></header>
+    <div class="layout">
+      <nav class="sidebar" id="sidebar" aria-label="Guide sections"></nav>
+      <main id="main">
+        <div class="content">
+          <p class="breadcrumb">Track B · Staff</p>
+          <h1>Books: expenses and other income</h1>
+          <p class="lede">
+            Record the firm's own costs and non-invoice income, attach receipts, and read a
+            profit and loss. The books are cash basis and in PKR. Client invoice payments are
+            counted automatically.
+          </p>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th class="c">See Books and reports</th>
+                  <th class="c">Draft, post, manage categories, attach receipts</th>
+                  <th class="c">Reverse an entry</th>
+                  <th class="c">Fiscal year and period lock</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td><span class="badge admin">Administrator</span></td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c yes">✓</td></tr>
+                <tr><td><span class="badge manager">Manager</span></td><td class="c yes">✓</td><td class="c no">—</td><td class="c yes">✓</td><td class="c no">—</td></tr>
+                <tr><td><span class="badge billing">Billing</span></td><td class="c yes">✓</td><td class="c yes">✓</td><td class="c no">—</td><td class="c no">—</td></tr>
+                <tr><td><span class="badge readonly">Read-only</span></td><td class="c no">—</td><td class="c no">—</td><td class="c no">—</td><td class="c no">—</td></tr>
+                <tr><td><span class="badge consultant">Consultant</span></td><td class="c no">—</td><td class="c no">—</td><td class="c no">—</td><td class="c no">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <h2 id="entries">Expenses and other income</h2>
+          <p>
+            <span class="path">Books</span> opens <span class="ui">Expenses</span>. The tab
+            <span class="ui">Other income</span> works the same way for money that is not a client
+            invoice payment, such as workshop fees or interest. Filter by Status (Draft, Posted)
+            and a From and To date. Use <span class="ui">Load more</span> for older entries.
+          </p>
+
+          <h2 id="draft">Draft an entry</h2>
+          <ol class="steps">
+            <li>Select <span class="ui">New expense</span> (or <span class="ui">New other income</span>).</li>
+            <li>
+              Enter the Date, Category, Vendor (or Payer), Method, Amount (PKR), and an optional
+              Description. Vendors you used before are suggested as you type.
+            </li>
+            <li>
+              Optionally link a Client and a Case. On an expense, tick
+              <span class="ui">Reimbursable</span> when the client should be billed for it. Such
+              costs appear in the <a href="#reports">Unbilled reimbursable costs</a> report.
+            </li>
+            <li>Select <span class="ui">Save draft</span>.</li>
+          </ol>
+          <p>A draft can be edited or deleted (only while it has no receipt). Drafts are not counted in any report.</p>
+
+          <h2 id="post">Post an entry</h2>
+          <p>
+            Open the entry and select <span class="ui">Post</span>, then confirm
+            <span class="ui">Post entry</span>. A posted entry can never be edited or deleted.
+            Submitting twice (double click, retry) posts once. If someone else changed the draft
+            first, you are asked to refresh and review.
+          </p>
+
+          <h2 id="reverse">Reverse an entry</h2>
+          <p>
+            <span class="badge admin">Administrator</span>
+            <span class="badge manager">Manager</span> only. Open a posted entry, select
+            <span class="ui">Reverse</span>, enter a Reason, and confirm
+            <span class="ui">Reverse entry</span>. A linked entry cancels the original, dated
+            today, and both stay in the books. An entry can be reversed once.
+          </p>
+
+          <h2 id="receipts">Receipts</h2>
+          <p>
+            In the entry, use <span class="ui">Attach a receipt</span> (PDF, JPEG, or PNG, up to
+            10 MB; the type is checked from the file itself). Receipts are stored in the firm's
+            OneDrive and downloaded through TaxDesk with <span class="ui">Download</span>; each
+            download is audited. A receipt can be added to a posted entry, and receipts are never
+            deleted. If storage is disconnected, an administrator must reconnect it first.
+          </p>
+
+          <h2 id="categories">Categories</h2>
+          <p>
+            <span class="ui">Categories</span> is a flat list for expenses and for other income. A
+            starter set is provided. Create and rename categories; archive one you no longer use.
+            Archived categories stay on old entries but cannot be chosen for new ones, and can be
+            restored. Names are unique within a kind.
+          </p>
+
+          <h2 id="reports">Reports</h2>
+          <p>
+            <span class="ui">Reports</span> shows, for a Period (this month, this quarter, this
+            fiscal year, or a custom range): the <strong>Profit and loss</strong> (client invoice
+            payments plus other income, less expenses), a <strong>Monthly summary</strong>
+            (up to 24 months), and <strong>Unbilled reimbursable costs</strong>. Each has an
+            <span class="ui">Export CSV</span> link for the same period. Exports are audited.
+          </p>
+          <ul>
+            <li>Cash basis: an invoice counts when its payment is received, and a reversed payment counts on the day it was reversed.</li>
+            <li>A reversal of an entry counts on the day it was posted, not the original date.</li>
+            <li>Only posted entries are included.</li>
+          </ul>
+
+          <h2 id="period">Fiscal year and period lock</h2>
+          <p>
+            <span class="badge admin">Administrator</span> only, on the Reports tab. Set the month
+            the fiscal year starts (default July). Set <span class="ui">Lock books through</span>
+            to a date: entries dated on or before it cannot be posted or reversed. Both changes
+            are audited.
+          </p>
+
+          <div class="callout">
+            <strong>Corrections are new entries</strong>
+            <p>Posted entries, reversals, and receipts are never edited or deleted, the same rule as invoices and payments.</p>
+          </div>
+        </div>
+      </main>
+    </div>
+    <script src="../assets/search-index.js"></script>
+    <script src="../assets/guide.js"></script>
+  </body>
+</html>

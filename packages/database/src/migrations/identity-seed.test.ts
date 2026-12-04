@@ -12,6 +12,7 @@ const IDENTITY_MIGRATIONS = [
   '0008_billing_and_payments.sql',
   '0009_dashboard_and_operations.sql',
   '0010_data_import.sql',
+  '0017_basic_bookkeeping.sql',
 ] as const;
 
 const sources = await Promise.all(

@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   BookUser,
   Briefcase,
   Building2,
@@ -28,6 +29,10 @@ export const ROUTE_PATHS = {
   cases: '/cases',
   newCase: '/cases/new',
   invoices: '/invoices',
+  books: '/books',
+  booksIncome: '/books/other-income',
+  booksCategories: '/books/categories',
+  booksReports: '/books/reports',
   reports: '/reports',
   reportsWorkload: '/reports/workload',
   reportsBilling: '/reports/billing',
@@ -127,6 +132,14 @@ export const NAV_ROUTES: readonly NavRoute[] = [
     title: 'Invoices',
     icon: Receipt,
     permission: 'billing.read',
+    end: false,
+  },
+  {
+    path: ROUTE_PATHS.books,
+    label: 'Books',
+    title: 'Books',
+    icon: BookOpen,
+    permission: 'bookkeeping.read',
     end: false,
   },
   {

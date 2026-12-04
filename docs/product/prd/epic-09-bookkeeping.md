@@ -1,6 +1,6 @@
 ---
 title: "Epic 9: Basic Bookkeeping"
-status: draft
+status: in_progress
 version: 0.1
 owners: [product, engineering]
 last_reviewed: 2026-12-04
@@ -51,58 +51,58 @@ ADR 0015. TD-901 comes first; TD-908 and TD-909 come last.
 **User story:** As the firm, I want a safe data foundation for the books so that
 every later story shares one set of rules.
 
-- [ ] Add Zod contracts and DTOs in `packages/shared` for categories, entries
+- [x] Add Zod contracts and DTOs in `packages/shared` for categories, entries
       (expense and other income), receipts, reversals, reports, and period settings.
-- [ ] Add permissions `bookkeeping.read`, `bookkeeping.manage`, and
+- [x] Add permissions `bookkeeping.read`, `bookkeeping.manage`, and
       `bookkeeping.reverse` to the `ROLE_DEFINITIONS` catalog: read for administrator,
       manager, and billing; manage for administrator and billing; reverse for
       administrator and manager. Other roles get none.
-- [ ] Migration `0017` creates the tables with UUIDv7 IDs, integer minor-unit
+- [x] Migration `0017` creates the tables with UUIDv7 IDs, integer minor-unit
       amounts greater than zero, integer `version`, UTC timestamps, and a
       checksummed manifest entry.
-- [ ] Database triggers make posted entries and reversals immutable and
+- [x] Database triggers make posted entries and reversals immutable and
       undeletable, and reject a reversal of a reversal or a second reversal of the
       same entry.
-- [ ] Role-matrix tests prove each permission for each role.
+- [x] Role-matrix tests prove each permission for each role.
 
 ### TD-902 — Category list — 3 points
 
 **User story:** As bookkeeping staff, I want a simple category list so that entries
 are classified consistently.
 
-- [ ] Seed a flat list of income and expense categories (for example rent,
+- [x] Seed a flat list of income and expense categories (for example rent,
       salaries, utilities, software, government fees, bank charges).
-- [ ] Create, rename, and archive a category with `If-Match`. Archived categories
+- [x] Create, rename, and archive a category with `If-Match`. Archived categories
       stay on old entries and cannot be picked for new ones.
-- [ ] A category cannot be deleted. Names are unique per kind, ignoring case.
-- [ ] Audit events record each change.
+- [x] A category cannot be deleted. Names are unique per kind, ignoring case.
+- [x] Audit events record each change.
 
 ### TD-903 — Expense drafts and posting — 5 points
 
 **User story:** As bookkeeping staff, I want to record an expense as a draft and
 post it so that the books hold only reviewed entries.
 
-- [ ] A draft has date, category, vendor (free text with autocomplete from past
+- [x] A draft has date, category, vendor (free text with autocomplete from past
       entries), payment method (existing method values), gross amount in PKR,
       description, optional client and case link, and a reimbursable flag.
-- [ ] Drafts are editable and deletable with `If-Match`. Posting needs an
+- [x] Drafts are editable and deletable with `If-Match`. Posting needs an
       `Idempotency-Key` and a request ID, and a retry returns the original outcome.
-- [ ] The person who created a draft may post it. Both actions are audited.
-- [ ] A client or case link must refer to an existing record the user may see.
-- [ ] A posted entry cannot be edited or deleted.
+- [x] The person who created a draft may post it. Both actions are audited.
+- [x] A client or case link must refer to an existing record the user may see.
+- [x] A posted entry cannot be edited or deleted.
 
 ### TD-904 — Receipt attachments — 3 points
 
 **User story:** As bookkeeping staff, I want to attach receipts to an expense so
 that the paper trail is in one place.
 
-- [ ] Store receipts through `DocumentStorageProvider` as a firm-level document
+- [x] Store receipts through `DocumentStorageProvider` as a firm-level document
       type that needs no client. Business logic stores only provider-neutral IDs.
-- [ ] Allow one or more receipts per expense, with the existing size and type
+- [x] Allow one or more receipts per expense, with the existing size and type
       limits and idempotent upload completion.
-- [ ] Receipts can be added to a draft and to a posted expense, and downloads are
+- [x] Receipts can be added to a draft and to a posted expense, and downloads are
       audited. Receipt contents never appear in logs, audit events, or CSV.
-- [ ] Show clear states when the storage provider is unavailable or needs
+- [x] Show clear states when the storage provider is unavailable or needs
       reconnecting.
 
 ### TD-905 — Other income — 3 points
@@ -110,9 +110,9 @@ that the paper trail is in one place.
 **User story:** As bookkeeping staff, I want to record income that is not an
 invoice payment so that reports show the firm's full income.
 
-- [ ] Other income uses the same draft, post, and audit rules as expenses, with an
+- [x] Other income uses the same draft, post, and audit rules as expenses, with an
       income category, source description, date, method, and amount.
-- [ ] It never duplicates invoice payments. The form states that client invoice
+- [x] It never duplicates invoice payments. The form states that client invoice
       payments are counted automatically.
 
 ### TD-906 — Reverse a posted entry — 3 points
@@ -120,11 +120,11 @@ invoice payment so that reports show the firm's full income.
 **User story:** As a manager, I want to correct a posted entry with a linked
 reversal so that history is never rewritten.
 
-- [ ] Reversing needs `bookkeeping.reverse`, a reason, an `Idempotency-Key`, and a
+- [x] Reversing needs `bookkeeping.reverse`, a reason, an `Idempotency-Key`, and a
       request ID. It creates a linked reversal entry and leaves the original intact.
-- [ ] An entry can be reversed once, and a reversal cannot itself be reversed.
+- [x] An entry can be reversed once, and a reversal cannot itself be reversed.
       Concurrent attempts produce one reversal.
-- [ ] Reversals take effect on their own posting date and are refused in a locked
+- [x] Reversals take effect on their own posting date and are refused in a locked
       period (TD-907).
 
 ### TD-907 — Fiscal year and period lock — 3 points
@@ -132,27 +132,27 @@ reversal so that history is never rewritten.
 **User story:** As an administrator, I want to set the fiscal year and lock closed
 periods so that finished periods stay fixed.
 
-- [ ] Firm settings hold the fiscal-year start month, default July, and a
+- [x] Firm settings hold the fiscal-year start month, default July, and a
       "lock books through" date. Only an administrator can change either, with
       `If-Match` and an audit event.
-- [ ] Posting or reversing with a date on or before the lock date is refused with a
+- [x] Posting or reversing with a date on or before the lock date is refused with a
       Problem Details error. Drafts may be saved in a locked period but not posted.
-- [ ] Dates use `Asia/Karachi`.
+- [x] Dates use `Asia/Karachi`.
 
 ### TD-908 — Reports — 5 points
 
 **User story:** As a manager, I want income and expense reports so that I can see
 how the firm is doing.
 
-- [ ] Monthly income and expense summary.
-- [ ] Profit and loss for any range, with income by source (invoice payments and
+- [x] Monthly income and expense summary.
+- [x] Profit and loss for any range, with income by source (invoice payments and
       other income), expenses by category, and net. Quick ranges: month, quarter,
       fiscal year.
-- [ ] Unbilled reimbursable expenses list, with client and case.
-- [ ] Cash basis: invoice income is derived live from `payments` and
+- [x] Unbilled reimbursable expenses list, with client and case.
+- [x] Cash basis: invoice income is derived live from `payments` and
       `payment_reversals` by received date; entry reversals net out in the period
       they are posted. Draft entries are excluded.
-- [ ] Totals on every report reconcile with the underlying queries, with tests
+- [x] Totals on every report reconcile with the underlying queries, with tests
       that prove it, following the Epic 6 dashboard reconciliation approach.
 
 ### TD-909 — CSV export — 2 points
@@ -160,8 +160,8 @@ how the firm is doing.
 **User story:** As a manager, I want to export a report so that I can share it with
 the firm's accountant.
 
-- [ ] Each report exports CSV with the same filters as the screen.
-- [ ] Exports are audited, guard against spreadsheet formula injection, and omit
+- [x] Each report exports CSV with the same filters as the screen.
+- [x] Exports are audited, guard against spreadsheet formula injection, and omit
       receipt contents and any sensitive identifiers.
 
 ### TD-910 — Books area and help — 3 points
@@ -169,11 +169,11 @@ the firm's accountant.
 **User story:** As bookkeeping staff, I want one place for the books so that I do
 not hunt through billing screens.
 
-- [ ] A top-level Books area with Expenses, Other income, Categories, and Reports
+- [x] A top-level Books area with Expenses, Other income, Categories, and Reports
       tabs, visible only to roles with `bookkeeping.read`. Users without
       `bookkeeping.manage` see no create or edit controls.
-- [ ] Loading, empty, error, stale, and permission-denied states, with axe tests.
-- [ ] Update the training guide, in-app help topic in `packages/web/src/help.ts`,
+- [x] Loading, empty, error, stale, and permission-denied states, with axe tests.
+- [x] Update the training guide, in-app help topic in `packages/web/src/help.ts`,
       and UAT scenarios in `assets/uat-data.js`. Rebuild the search index with
       `node docs/training/tools/build-search-index.mjs`.
 

@@ -492,6 +492,46 @@ window.TAXDESK_GUIDE_INDEX = [
   ]
  },
  {
+  "title": "Books: expenses and other income",
+  "url": "staff/bookkeeping.html",
+  "track": "Staff",
+  "keywords": "Record the firm's own costs and non-invoice income, attach receipts, and read a profit and loss. The books are cash basis and in PKR. Client invoice payments are counted automatically.",
+  "sections": [
+   [
+    "entries",
+    "Expenses and other income"
+   ],
+   [
+    "draft",
+    "Draft an entry"
+   ],
+   [
+    "post",
+    "Post an entry"
+   ],
+   [
+    "reverse",
+    "Reverse an entry"
+   ],
+   [
+    "receipts",
+    "Receipts"
+   ],
+   [
+    "categories",
+    "Categories"
+   ],
+   [
+    "reports",
+    "Reports"
+   ],
+   [
+    "period",
+    "Fiscal year and period lock"
+   ]
+  ]
+ },
+ {
   "title": "Tax cases",
   "url": "staff/cases.html",
   "track": "Staff",
@@ -730,7 +770,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Roles and permissions",
   "url": "staff/roles.html",
   "track": "Staff",
-  "keywords": "TaxDesk has five fixed roles. An administrator gives each user a role on the Users page. There is no custom-role editor. clients.read cases.read_* billing.read reports.read services.manage users.manage firm.settings.read storage.manage imports.manage audit.read ROLE_DEFINITIONS firm.settings.manage users.read clients.read_all clients.manage cases.read_all cases.read_assigned cases.manage cases.work_assigned cases.assign documents.read documents.manage billing.manage billing.payments.reverse dashboard.read",
+  "keywords": "TaxDesk has five fixed roles. An administrator gives each user a role on the Users page. There is no custom-role editor. clients.read cases.read_* billing.read reports.read services.manage users.manage firm.settings.read storage.manage imports.manage audit.read ROLE_DEFINITIONS firm.settings.manage users.read clients.read_all clients.manage cases.read_all cases.read_assigned cases.manage cases.work_assigned cases.assign documents.read documents.manage billing.manage billing.payments.reverse bookkeeping.read bookkeeping.manage bookkeeping.reverse dashboard.read",
   "sections": [
    [
     "roles",

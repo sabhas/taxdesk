@@ -60,4 +60,4 @@ Domain services own business rules. Route handlers coordinate request validation
 - Do not expose a document upload, invoice finalization, payment, or import commit route without idempotency coverage.
 - Do not load real client data before TD-709 restore rehearsal and TD-710 security review pass.
 
-Epic 9 (basic bookkeeping, TD-901–TD-910, 35 points) was added on 2026-12-04. It is unscheduled and awaits Product Owner approval of the PRD and ADR 0015; see the Epic 9 PRD.
+Epic 9 (basic bookkeeping, TD-901–TD-910, 35 points) was added on 2026-12-04. It is unscheduled and was approved by the Product Owner on 2026-12-04; it is implemented locally (see `status.md`). See the Epic 9 PRD.

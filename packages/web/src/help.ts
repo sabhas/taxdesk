@@ -19,6 +19,7 @@ export const HELP_TOPICS: readonly (readonly [prefix: string, page: string])[] =
   [ROUTE_PATHS.clients, 'staff/clients.html'],
   [ROUTE_PATHS.cases, 'staff/cases.html'],
   [ROUTE_PATHS.invoices, 'staff/billing.html'],
+  [ROUTE_PATHS.books, 'staff/bookkeeping.html'],
   [ROUTE_PATHS.reports, 'staff/dashboard-reports.html#reports'],
   [ROUTE_PATHS.services, 'staff/services-workflows.html'],
   [ROUTE_PATHS.workflows, 'staff/services-workflows.html'],
