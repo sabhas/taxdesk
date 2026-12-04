@@ -28,6 +28,7 @@ import { InvoiceShareService } from './domain/billing/invoice-sharing.js';
 import { AuditExplorerService } from './domain/reports/audit-explorer-service.js';
 import { ReportService } from './domain/reports/report-service.js';
 import { ImportService } from './domain/imports/import-service.js';
+import { SalesTaxService } from './domain/sales-tax/sales-tax-service.js';
 import { createPdfRenderer, type PdfRenderer } from './domain/billing/pdf/renderer.js';
 import type { StorageGateway } from './storage/gateway.js';
 import type { DocumentStorageProvider } from './storage/provider.js';
@@ -66,6 +67,7 @@ export interface AppDependencies {
   readonly reportService: ReportService;
   readonly auditExplorerService: AuditExplorerService;
   readonly importService: ImportService;
+  readonly salesTaxService: SalesTaxService;
   readonly clock: () => Date;
   readonly close: () => Promise<void>;
 }
@@ -263,6 +265,7 @@ export function composeDependencies(options: ComposeDependenciesOptions): AppDep
     }),
     auditExplorerService: new AuditExplorerService({ repositories }),
     importService: new ImportService({ repositories, unitOfWork, identifiers, clock }),
+    salesTaxService: new SalesTaxService({ repositories, unitOfWork, caseService, clock }),
     billingDocumentService: new BillingDocumentService({
       repositories,
       unitOfWork,

@@ -65,6 +65,7 @@ import { useSession } from '../../session/session-context.js';
 import { ROUTE_PATHS, clientPath } from '../../routes.js';
 import { toErrorNotice } from '../error-notice.js';
 import {
+  casePeriodLabel,
   CASE_ACTIVITY_LABELS,
   CASE_FIELD_LABELS,
   CHECKLIST_STATE_BADGE,
@@ -671,7 +672,18 @@ export function CaseDetailPage() {
             <span aria-hidden="true">·</span>
             <span>{taxCase.service.name}</span>
             <span aria-hidden="true">·</span>
-            <span>Tax year {taxCase.taxYear}</span>
+            <span>{casePeriodLabel(taxCase.taxYear, taxCase.taxPeriod)}</span>
+            {taxCase.taxPeriod !== null && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>Tax year {taxCase.taxYear}</span>
+              </>
+            )}
+            {taxCase.openedAutomatically && (
+              <Badge variant="outline" title="Opened by the monthly sales tax job">
+                Opened automatically
+              </Badge>
+            )}
           </span>
         }
         actions={

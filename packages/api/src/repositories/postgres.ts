@@ -1,3 +1,4 @@
+import { createPostgresSalesTaxRepository } from './postgres-sales-tax.js';
 import {
   createPostgresBookkeepingCategoryRepository,
   createPostgresBookkeepingEntryRepository,
@@ -910,6 +911,7 @@ export function createPostgresRepositories(executor: SqlExecutor): Repositories 
     bookkeepingReceipts: createPostgresBookkeepingReceiptRepository(executor),
     bookkeepingSettings: createPostgresBookkeepingSettingsRepository(executor),
     imports: createPostgresImportRepository(executor),
+    salesTax: createPostgresSalesTaxRepository(executor),
     loginAttempts: {
       record: async (record) => {
         await executor.query(

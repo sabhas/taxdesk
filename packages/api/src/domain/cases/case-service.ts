@@ -33,9 +33,22 @@ import {
   type TaxCase,
   type WorkflowStatusDefinition,
   documentSatisfiesChecklist,
+  formatTaxPeriod,
+  periodDueDate,
+  taxYearForPeriod,
 } from '@taxdesk/shared';
 import { base64UrlToBytes, bytesToBase64Url } from '../../crypto/encoding.js';
-import type { Repositories, UnitOfWork } from '../../repositories/ports.js';
+import {
+  DuplicateAutomaticCaseError,
+  type Repositories,
+  type UnitOfWork,
+} from '../../repositories/ports.js';
+import type {
+  ServiceTypeRecord,
+  WorkflowTemplateRecord,
+  WorkflowVersionRecord,
+} from '../catalog/types.js';
+import type { ClientRecord } from '../clients/types.js';
 import { appendAuditEvent } from '../auth/audit-service.js';
 import { hasPermission } from '../auth/authorization.js';
 import { AuthError, forbidden } from '../auth/errors.js';
@@ -121,6 +134,153 @@ function checklistBlockedReason(outstanding: number): string {
 
 function isOpen(record: TaxCaseRecord): boolean {
   return record.deletedAt === null && !isTerminalStatusKind(record.currentStatusKind);
+}
+
+interface CaseWorkflow {
+  readonly template: WorkflowTemplateRecord;
+  readonly version: WorkflowVersionRecord;
+}
+
+/**
+ * The tax year and period a new case records (Epic 10). A monthly service's
+ * case needs a period and derives its tax year from it; an annual one needs a
+ * tax year and has no period.
+ */
+function resolveCasePeriod(
+  service: ServiceTypeRecord,
+  request: { readonly taxYear?: number | undefined; readonly taxPeriod?: string | undefined },
+): { readonly taxYear: number; readonly taxPeriod: string | null } {
+  if (service.filingFrequency === 'monthly') {
+    if (request.taxPeriod === undefined) {
+      throw new AuthError(
+        400,
+        'CASE_PERIOD_REQUIRED',
+        `${service.name} is filed monthly. Choose the month this return covers.`,
+        { errors: [{ field: 'taxPeriod', message: 'Choose the month this return covers.' }] },
+      );
+    }
+    const taxYear = taxYearForPeriod(request.taxPeriod);
+    if (request.taxYear !== undefined && request.taxYear !== taxYear) {
+      throw validation(
+        'taxYear',
+        `${formatTaxPeriod(request.taxPeriod)} falls in tax year ${String(taxYear)}.`,
+      );
+    }
+    return { taxYear, taxPeriod: request.taxPeriod };
+  }
+  if (request.taxPeriod !== undefined) {
+    throw new AuthError(
+      400,
+      'CASE_PERIOD_NOT_ALLOWED',
+      `${service.name} is filed annually, so its cases have a tax year but no month.`,
+      { errors: [{ field: 'taxPeriod', message: 'Annual services have no month.' }] },
+    );
+  }
+  if (request.taxYear === undefined) {
+    throw validation('taxYear', 'Choose a tax year.');
+  }
+  return { taxYear: request.taxYear, taxPeriod: null };
+}
+
+/** A new case, its initial status entry, and its checklist, copied from the workflow version. */
+function buildCase(input: {
+  readonly caseCode: string;
+  readonly client: ClientRecord;
+  readonly service: ServiceTypeRecord;
+  readonly workflow: CaseWorkflow;
+  readonly taxYear: number;
+  readonly taxPeriod: string | null;
+  readonly dueDate: string;
+  readonly primaryConsultantUserId: string | null;
+  readonly reviewerUserId: string | null;
+  readonly notes: string;
+  readonly createdBy: string | null;
+  readonly openedAutomatically: boolean;
+  readonly requestId: string;
+  readonly now: Date;
+}): {
+  readonly record: TaxCaseRecord;
+  readonly history: CaseStatusHistoryRecord;
+  readonly items: CaseChecklistItemRecord[];
+} {
+  const { now, workflow } = input;
+  const at = now.toISOString();
+  const initial = workflow.version.definition.statuses.find((status) => status.initial);
+  if (initial === undefined) {
+    throw new Error(`Workflow version ${workflow.version.id} has no initial status.`);
+  }
+  const caseId = newUuidV7(now.getTime());
+  const history: CaseStatusHistoryRecord = {
+    id: newUuidV7(now.getTime()),
+    caseId,
+    fromStatusKey: null,
+    fromStatusName: null,
+    toStatusKey: initial.key,
+    toStatusName: initial.name,
+    toStatusKind: initial.kind,
+    note: '',
+    actorUserId: input.createdBy,
+    requestId: input.requestId,
+    occurredAt: at,
+  };
+  const items: CaseChecklistItemRecord[] = workflow.version.definition.checklist.map(
+    (item, position) => ({
+      id: newUuidV7(now.getTime()),
+      caseId,
+      position,
+      itemKey: item.key,
+      label: item.label,
+      documentType: item.documentType,
+      required: item.required,
+      reviewRequired: item.reviewRequired,
+      instructions: item.instructions,
+      state: 'open',
+      completedBy: null,
+      completedAt: null,
+      preparerComment: '',
+      reviewedBy: null,
+      reviewedAt: null,
+      reviewComment: '',
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    }),
+  );
+  const record: TaxCaseRecord = {
+    id: caseId,
+    caseCode: input.caseCode,
+    clientId: input.client.id,
+    clientCode: input.client.clientCode,
+    clientDisplayName: input.client.displayName,
+    serviceTypeId: input.service.id,
+    serviceName: input.service.name,
+    serviceFeeMinor: input.service.defaultFeeMinor,
+    taxYear: input.taxYear,
+    taxPeriod: input.taxPeriod,
+    openedAutomatically: input.openedAutomatically,
+    workflowVersionId: workflow.version.id,
+    workflowTemplateId: workflow.template.id,
+    workflowTemplateName: workflow.template.name,
+    workflowVersionNumber: workflow.version.versionNumber,
+    workflowSnapshot: {
+      statuses: workflow.version.definition.statuses,
+      transitions: workflow.version.definition.transitions,
+    },
+    currentStatusKey: initial.key,
+    currentStatusName: initial.name,
+    currentStatusKind: initial.kind,
+    currentStatusHistoryId: history.id,
+    dueDate: input.dueDate,
+    primaryConsultantUserId: input.primaryConsultantUserId,
+    reviewerUserId: input.reviewerUserId,
+    notes: input.notes,
+    createdBy: input.createdBy,
+    deletedAt: null,
+    createdAt: at,
+    updatedAt: at,
+    version: 1,
+  };
+  return { record, history, items };
 }
 
 /**
@@ -288,6 +448,8 @@ export class CaseService {
         feeMinor: record.serviceFeeMinor,
       },
       taxYear: record.taxYear,
+      taxPeriod: record.taxPeriod,
+      openedAutomatically: record.openedAutomatically,
       workflow: {
         templateId: record.workflowTemplateId,
         versionId: record.workflowVersionId,
@@ -365,6 +527,7 @@ export class CaseService {
       primaryConsultantUserId: query.assignee ?? null,
       reviewerUserId: query.reviewer ?? null,
       taxYear: query.taxYear ?? null,
+      taxPeriod: query.period ?? null,
       clientId: query.client ?? null,
       groupClientIds:
         query.group === undefined
@@ -414,6 +577,8 @@ export class CaseService {
         },
         serviceName: record.serviceName,
         taxYear: record.taxYear,
+        taxPeriod: record.taxPeriod,
+        openedAutomatically: record.openedAutomatically,
         status: {
           key: record.currentStatusKey,
           name: record.currentStatusName,
@@ -466,7 +631,6 @@ export class CaseService {
   }): Promise<TaxCase> {
     const { actor, request } = input;
     const now = this.dependencies.clock();
-    const at = now.toISOString();
 
     const client = requireAccessibleClient(
       actor,
@@ -484,17 +648,8 @@ export class CaseService {
         errors: [{ field: 'serviceTypeId', message: 'Choose an active service.' }],
       });
     }
-    // The service owns the workflow (TD-311): the case follows the latest
-    // published version of the service's template and snapshots it.
-    const [template, version] = await Promise.all([
-      this.repositories.workflowTemplates.findTemplate(service.workflowTemplateId),
-      this.repositories.workflowTemplates.findLatestPublishedVersion(service.workflowTemplateId),
-    ]);
-    const initial = version?.definition.statuses.find((status) => status.initial);
-    if (template === null || version === null || initial === undefined) {
-      // The schema guarantees a published version for every service's template.
-      throw new Error(`Service ${service.id} has no usable workflow.`);
-    }
+    const { taxYear, taxPeriod } = resolveCasePeriod(service, request);
+    const workflow = await this.latestWorkflow(service);
 
     // Without `cases.assign` a user can only open a case for themselves.
     if (!hasPermission(actor, 'cases.assign')) {
@@ -506,113 +661,65 @@ export class CaseService {
     }
     await this.assertAssignees(request.primaryConsultantUserId, request.reviewerUserId);
 
-    const caseId = newUuidV7(now.getTime());
-    const history: CaseStatusHistoryRecord = {
-      id: newUuidV7(now.getTime()),
-      caseId,
-      fromStatusKey: null,
-      fromStatusName: null,
-      toStatusKey: initial.key,
-      toStatusName: initial.name,
-      toStatusKind: initial.kind,
-      note: '',
-      actorUserId: actor.userId,
-      requestId: input.requestId,
-      occurredAt: at,
-    };
-    const items: CaseChecklistItemRecord[] = version.definition.checklist.map((item, position) => ({
-      id: newUuidV7(now.getTime()),
-      caseId,
-      position,
-      itemKey: item.key,
-      label: item.label,
-      documentType: item.documentType,
-      required: item.required,
-      reviewRequired: item.reviewRequired,
-      instructions: item.instructions,
-      state: 'open',
-      completedBy: null,
-      completedAt: null,
-      preparerComment: '',
-      reviewedBy: null,
-      reviewedAt: null,
-      reviewComment: '',
-      createdAt: at,
-      updatedAt: at,
-      version: 1,
-    }));
-
     const created = await this.dependencies.unitOfWork.run(async (repositories) => {
       await repositories.cases.lockClientForCaseCreation(client.id);
       const duplicates = await repositories.cases.findActiveDuplicates({
         clientId: client.id,
         serviceTypeId: service.id,
-        taxYear: request.taxYear,
+        taxYear,
+        taxPeriod,
       });
       const overrideReason = request.duplicateOverrideReason;
       if (duplicates.length > 0) {
         const codes = duplicates.map((duplicate) => duplicate.caseCode).join(', ');
+        const when =
+          taxPeriod === null ? `tax year ${String(taxYear)}` : formatTaxPeriod(taxPeriod);
         if (service.duplicateCasePolicy === 'block') {
           throw new AuthError(
             409,
             'CASE_DUPLICATE_BLOCKED',
-            `This client already has an open ${service.name} case for tax year ${String(request.taxYear)} (${codes}). Close it before opening another.`,
+            `This client already has an open ${service.name} case for ${when} (${codes}). Close it before opening another.`,
           );
         }
         if (overrideReason === undefined) {
           throw new AuthError(
             409,
             'CASE_DUPLICATE_WARNING',
-            `This client already has an open ${service.name} case for tax year ${String(request.taxYear)} (${codes}). Give a reason to open another.`,
+            `This client already has an open ${service.name} case for ${when} (${codes}). Give a reason to open another.`,
           );
         }
       }
-      const record: TaxCaseRecord = {
-        id: caseId,
+      const { record, history, items } = buildCase({
         caseCode: formatCaseCode(await repositories.cases.nextCaseNumber()),
-        clientId: client.id,
-        clientCode: client.clientCode,
-        clientDisplayName: client.displayName,
-        serviceTypeId: service.id,
-        serviceName: service.name,
-        serviceFeeMinor: service.defaultFeeMinor,
-        taxYear: request.taxYear,
-        workflowVersionId: version.id,
-        workflowTemplateId: template.id,
-        workflowTemplateName: template.name,
-        workflowVersionNumber: version.versionNumber,
-        workflowSnapshot: {
-          statuses: version.definition.statuses,
-          transitions: version.definition.transitions,
-        },
-        currentStatusKey: initial.key,
-        currentStatusName: initial.name,
-        currentStatusKind: initial.kind,
-        currentStatusHistoryId: history.id,
+        client,
+        service,
+        workflow,
+        taxYear,
+        taxPeriod,
         dueDate: request.dueDate,
         primaryConsultantUserId: request.primaryConsultantUserId,
         reviewerUserId: request.reviewerUserId,
         notes: request.notes,
         createdBy: actor.userId,
-        deletedAt: null,
-        createdAt: at,
-        updatedAt: at,
-        version: 1,
-      };
+        openedAutomatically: false,
+        requestId: input.requestId,
+        now,
+      });
       await repositories.cases.create(record, history, items);
       await appendAuditEvent(repositories.audit, now, {
         actorUserId: actor.userId,
         action: AUDIT_ACTIONS.caseCreated,
         entityType: ENTITY_TYPE,
-        entityId: caseId,
+        entityId: record.id,
         requestId: input.requestId,
         metadata: {
           caseCode: record.caseCode,
           clientId: client.id,
           serviceName: service.name,
-          taxYear: request.taxYear,
-          workflowVersionId: version.id,
-          toStatus: initial.name,
+          taxYear,
+          taxPeriod,
+          workflowVersionId: workflow.version.id,
+          toStatus: history.toStatusName,
           dueDate: request.dueDate,
           primaryConsultantUserId: request.primaryConsultantUserId,
           reviewerUserId: request.reviewerUserId,
@@ -623,7 +730,7 @@ export class CaseService {
           actorUserId: actor.userId,
           action: AUDIT_ACTIONS.caseDuplicateOverride,
           entityType: ENTITY_TYPE,
-          entityId: caseId,
+          entityId: record.id,
           requestId: input.requestId,
           metadata: {
             reason: overrideReason,
@@ -637,6 +744,112 @@ export class CaseService {
       return record;
     });
     return await this.toCase(actor, created);
+  }
+
+  /** The latest published version of the service's workflow (TD-311). */
+  private async latestWorkflow(service: ServiceTypeRecord): Promise<CaseWorkflow> {
+    const [template, version] = await Promise.all([
+      this.repositories.workflowTemplates.findTemplate(service.workflowTemplateId),
+      this.repositories.workflowTemplates.findLatestPublishedVersion(service.workflowTemplateId),
+    ]);
+    if (template === null || version === null) {
+      // The schema guarantees a published version for every service's template.
+      throw new Error(`Service ${service.id} has no usable workflow.`);
+    }
+    return { template, version };
+  }
+
+  // -------------------------------------------------------------------------
+  // Monthly sales tax cases (Epic 10, TD-1006)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Opens the monthly job's case for one client, service, and period, unless
+   * the client already has any case for them (closed and archived ones
+   * included, so a cancelled return is never reopened). Runs in its own
+   * transaction under the client lock that serializes every case creation;
+   * the unique index on automatic cases is the backstop for concurrent runs.
+   */
+  async openMonthlyCase(input: {
+    readonly clientId: string;
+    readonly service: ServiceTypeRecord;
+    readonly taxPeriod: string;
+    readonly runId: string;
+    readonly requestId: string;
+  }): Promise<
+    | { readonly outcome: 'created'; readonly record: TaxCaseRecord }
+    | { readonly outcome: 'case_exists' | 'client_unavailable' }
+  > {
+    const { service, taxPeriod } = input;
+    if (service.filingFrequency !== 'monthly' || service.monthlyDueDay === null) {
+      throw new Error(`Service ${service.id} is not monthly.`);
+    }
+    const now = this.dependencies.clock();
+    const workflow = await this.latestWorkflow(service);
+    try {
+      return await this.dependencies.unitOfWork.run(async (repositories) => {
+        await repositories.cases.lockClientForCaseCreation(input.clientId);
+        const client = await repositories.clients.findById(input.clientId);
+        if (client?.deletedAt !== null) {
+          return { outcome: 'client_unavailable' as const };
+        }
+        const existing = await repositories.cases.findForPeriod({
+          clientId: client.id,
+          serviceTypeId: service.id,
+          taxPeriod,
+        });
+        if (existing.length > 0) {
+          return { outcome: 'case_exists' as const };
+        }
+        const manager = client.assignedManagerUserId;
+        const primaryConsultantUserId =
+          manager !== null && (await this.isAssignable(manager)) ? manager : null;
+        const { record, history, items } = buildCase({
+          caseCode: formatCaseCode(await repositories.cases.nextCaseNumber()),
+          client,
+          service,
+          workflow,
+          taxYear: taxYearForPeriod(taxPeriod),
+          taxPeriod,
+          dueDate: periodDueDate(taxPeriod, service.monthlyDueDay ?? 0),
+          primaryConsultantUserId,
+          reviewerUserId: null,
+          notes: '',
+          createdBy: null,
+          openedAutomatically: true,
+          requestId: input.requestId,
+          now,
+        });
+        await repositories.cases.create(record, history, items);
+        await appendAuditEvent(repositories.audit, now, {
+          actorUserId: null,
+          action: AUDIT_ACTIONS.caseCreated,
+          entityType: ENTITY_TYPE,
+          entityId: record.id,
+          requestId: input.requestId,
+          metadata: {
+            caseCode: record.caseCode,
+            clientId: client.id,
+            serviceName: service.name,
+            taxYear: record.taxYear,
+            taxPeriod,
+            workflowVersionId: workflow.version.id,
+            toStatus: history.toStatusName,
+            dueDate: record.dueDate,
+            primaryConsultantUserId,
+            reviewerUserId: null,
+            source: 'monthly_job',
+            runId: input.runId,
+          },
+        });
+        return { outcome: 'created' as const, record };
+      });
+    } catch (error) {
+      if (error instanceof DuplicateAutomaticCaseError) {
+        return { outcome: 'case_exists' };
+      }
+      throw error;
+    }
   }
 
   // -------------------------------------------------------------------------

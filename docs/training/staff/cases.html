@@ -54,10 +54,14 @@
           </div>
           <p>
             Each queue shows a count, which always matches its list. Filter by Category, Service, Status key
-            (for example <code>in_review</code>), Primary consultant, Reviewer, Tax year, and
-            Group. <strong>Group</strong> lists the cases of a group head and its members (see
+            (for example <code>in_review</code>), Primary consultant, Reviewer, Tax year,
+            <strong>Tax period (month)</strong>, and Group. The month filter shows monthly return
+            cases for that month only. <strong>Group</strong> lists the cases of a group head and its members (see
             <a href="clients.html#groups">Client groups</a>); the queue counts follow the filter.
-            Columns: Case, Client, Service, Status, Due, Consultant, Reviewer.
+            Columns: Case, Client, Service, Period, Status, Due, Consultant, Reviewer.
+            <strong>Period</strong> shows the tax year, or the month (for example
+            <em>Nov 2026</em>) for a monthly return. An <span class="ui">Automatic</span> badge
+            under the service marks a case the monthly job opened.
           </p>
 
           <h2 id="open">Open a case</h2>
@@ -84,10 +88,29 @@
             The case gets a code such as <code>TC-00042</code> and copies the statuses and checklist
             of the latest published version of the service's workflow.
           </p>
+
+          <h3 id="monthly">Monthly returns</h3>
+          <p>
+            Some services are <strong>monthly</strong>, for example
+            <em>Sales Tax - STR Original</em>, <em>Sales Tax - STR Revised</em>, and
+            <em>Sales Tax on Services - PSTR</em>. When you choose one, the
+            <strong>Tax year</strong> box becomes <strong>Tax period (month)</strong>: pick the
+            month the return covers. It starts at last month. TaxDesk shows the tax year it falls
+            in (July–June, so November 2026 is tax year 2027) and sets the
+            <strong>Due date</strong> to the service's due day in the following month, for example
+            18 December for November.
+          </p>
+          <p>
+            You rarely need to do this: for clients registered for GST or PST, the monthly job
+            opens the case on the 1st (see
+            <a href="clients.html#sales-tax">Sales tax registration</a>). Such cases show
+            <span class="ui">Opened automatically</span> on the case page and have no creator.
+          </p>
           <div class="callout warn">
             <strong>Possible duplicate case</strong>
             <p>
-              If the same client already has an open case for the same service and tax year,
+              If the same client already has an open case for the same service and tax year (or
+              the same month, for a monthly service),
               either you get <span class="ui">Possible duplicate case</span> and must give a
               <span class="ui">Reason to open another case</span> before
               <span class="ui">Open case anyway</span>, or the case is refused, depending on the

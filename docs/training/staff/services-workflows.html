@@ -40,6 +40,14 @@
             of them to another workflow, and publish new workflow versions; changes never touch
             cases already open.
           </p>
+          <p>
+            Three are <strong>monthly</strong> with due day 18 (migration <code>0018</code>):
+            <strong>Sales Tax - STR Original</strong> and
+            <strong>Sales Tax on Services - PSTR</strong> block a second case for the same month,
+            and <strong>Sales Tax - STR Revised</strong> warns, because a month can be revised more
+            than once. The monthly job opens STR Original and PSTR cases for registered clients
+            (see <a href="administration.html#sales-tax-job">Monthly sales tax returns</a>).
+          </p>
 
           <h2 id="order">Setup order for a new service</h2>
           <ol class="steps">
@@ -174,12 +182,28 @@
                 <tr><th>Name, Description</th><td>For example "Individual return".</td></tr>
                 <tr><th>Category</th><td>Required. One of the active categories.</td></tr>
                 <tr><th>Default fee (PKR)</th><td>Pre-fills the first line of an invoice created from a case</td></tr>
-                <tr><th>Default deadline (days)</th><td>A new case's due date = today (firm timezone) + this many days</td></tr>
+                <tr><th>Default deadline (days)</th><td>A new case's due date = today (firm timezone) + this many days (annual services)</td></tr>
+                <tr>
+                  <th>Filing frequency</th>
+                  <td>
+                    <strong>Annual (tax year)</strong> or <strong>Monthly (tax period)</strong>. A
+                    monthly service's cases record the month they cover. The frequency cannot be
+                    changed once the service has any case.
+                  </td>
+                </tr>
+                <tr>
+                  <th>Monthly due day</th>
+                  <td>
+                    Monthly services only: the day (1–28) of the month after the period when the
+                    return is due, 18 by default. A new due day applies to cases opened afterwards.
+                  </td>
+                </tr>
                 <tr>
                   <th>Duplicate open cases</th>
                   <td>
                     <strong>Warn</strong>: a second open case for the same client, service, and tax
-                    year needs a reason. <strong>Block</strong>: it is refused.
+                    year (or month, for a monthly service) needs a reason. <strong>Block</strong>:
+                    it is refused.
                   </td>
                 </tr>
                 <tr>

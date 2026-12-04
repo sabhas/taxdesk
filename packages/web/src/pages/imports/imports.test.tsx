@@ -69,7 +69,7 @@ function batch(overrides: Partial<ImportBatch> = {}): ImportBatch {
   return {
     id: BATCH_ID,
     batchCode: 'IMP-00001',
-    template: 'clients.v1',
+    template: 'clients.v2',
     kind: 'clients',
     fileName: 'clients.csv',
     sizeBytes: CSV.length,
@@ -243,7 +243,7 @@ describe('imports page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Data import' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Data import' })).toBeTruthy();
     const download = await screen.findByRole('link', { name: 'Download clients template' });
-    expect(download.getAttribute('href')).toBe('/api/v1/imports/templates/clients.v1/csv');
+    expect(download.getAttribute('href')).toBe('/api/v1/imports/templates/clients.v2/csv');
     expect(screen.getByRole('link', { name: 'IMP-00001' }).getAttribute('href')).toBe(
       `/imports/${BATCH_ID}`,
     );
@@ -272,7 +272,7 @@ describe('imports page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: /IMP-00001/u })).toBeTruthy();
     const post = calls.find((call) => call.url === 'POST /api/v1/imports');
     expect(JSON.parse(post?.init.body as string)).toEqual({
-      template: 'clients.v1',
+      template: 'clients.v2',
       fileName: 'clients.csv',
       content: CSV,
     });

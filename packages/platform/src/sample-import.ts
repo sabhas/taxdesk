@@ -130,6 +130,8 @@ export function generateSampleImport(options: SampleImportOptions): SampleImport
       phone,
       '',
       '',
+      '',
+      '',
     ]);
     if (random() < options.casesPerClient) {
       caseRows.push([
@@ -137,6 +139,7 @@ export function generateSampleImport(options: SampleImportOptions): SampleImport
         ref,
         options.service,
         String(options.taxYear),
+        '',
         '',
         '',
         '',
@@ -175,6 +178,8 @@ export function generateSampleImport(options: SampleImportOptions): SampleImport
       '',
       '',
       '',
+      '',
+      '',
     ]);
     clientRows.push([
       'SYN-X-000002',
@@ -182,6 +187,8 @@ export function generateSampleImport(options: SampleImportOptions): SampleImport
       'Exception Duplicate Id',
       '',
       '00000-9999991-1',
+      '',
+      '',
       '',
       '',
       '',
@@ -203,13 +210,15 @@ export function generateSampleImport(options: SampleImportOptions): SampleImport
       '',
       '',
       '',
+      '',
+      '',
     ]);
     exceptionRows = 3;
   }
   return {
     files: {
-      'clients.v1': toCsv('clients.v1', clientRows),
-      'cases.v1': toCsv('cases.v1', caseRows),
+      'clients.v2': toCsv('clients.v2', clientRows),
+      'cases.v2': toCsv('cases.v2', caseRows),
       'opening_balances.v1': toCsv('opening_balances.v1', balanceRows),
     },
     sourceTotals: {

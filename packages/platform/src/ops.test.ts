@@ -380,10 +380,10 @@ describe('sample import generator', () => {
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) continue;
       expect(parsed.rows[0]).toEqual(
-        importTemplate(template as 'clients.v1').columns.map((column) => column.name),
+        importTemplate(template as 'clients.v2').columns.map((column) => column.name),
       );
     }
-    const clients = first.files['clients.v1'];
+    const clients = first.files['clients.v2'];
     for (const match of clients.matchAll(/\b(\d{5})-\d{7}-\d\b/gu)) {
       expect(match[1]).toBe('00000');
     }
@@ -392,7 +392,7 @@ describe('sample import generator', () => {
     }
     expect(first.sourceTotals.clients).toBe(50);
     expect(first.sourceTotals.exceptionRows).toBe(3);
-    expect(first.files['cases.v1'].trim().split('\r\n')).toHaveLength(
+    expect(first.files['cases.v2'].trim().split('\r\n')).toHaveLength(
       first.sourceTotals.activeCases + 1,
     );
     expect(first.sourceTotals.openingBalanceMinor).toBeGreaterThan(0);
@@ -409,7 +409,7 @@ describe('sample import generator', () => {
       asOfDate: '2026-06-30',
       withExceptions: false,
     });
-    const parsed = parseCsv(sample.files['clients.v1']);
+    const parsed = parseCsv(sample.files['clients.v2']);
     expect(parsed.ok).toBe(true);
     if (!parsed.ok) return;
     const [header, ...rows] = parsed.rows;

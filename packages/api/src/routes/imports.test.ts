@@ -104,7 +104,7 @@ async function world(): Promise<World> {
 const key = (): string => `import-key-${String(++counter).padStart(12, '0')}`;
 
 function csv(
-  template: 'clients.v1' | 'cases.v1' | 'opening_balances.v1',
+  template: 'clients.v2' | 'cases.v2' | 'opening_balances.v1',
   rows: string[][],
 ): string {
   const header = importTemplate(template).columns.map((column) => column.name);
@@ -113,12 +113,14 @@ function csv(
   return [header, ...rows].map((cells) => cells.map(quote).join(',')).join('\r\n') + '\r\n';
 }
 
-/** A clients.v1 row with synthetic values; `cnic` digits are never real. */
+/** A clients.v2 row with synthetic values; `cnic` digits are never real. */
 function clientRow(
   ref: string,
   name: string,
   cnicSuffix: number,
-  extra: Partial<Record<'email' | 'phone' | 'type' | 'ntn' | 'notes' | 'manager', string>> = {},
+  extra: Partial<
+    Record<'email' | 'phone' | 'type' | 'ntn' | 'notes' | 'manager' | 'gst' | 'pst', string>
+  > = {},
 ): string[] {
   const type = extra.type ?? 'individual';
   return [
@@ -134,12 +136,14 @@ function clientRow(
     extra.phone ?? '',
     extra.manager ?? '',
     extra.notes ?? '',
+    extra.gst ?? '',
+    extra.pst ?? '',
   ];
 }
 
 async function dryRun(
   w: World,
-  template: 'clients.v1' | 'cases.v1' | 'opening_balances.v1',
+  template: 'clients.v2' | 'cases.v2' | 'opening_balances.v1',
   content: string,
   fileName = 'import.csv',
 ): Promise<Called> {
@@ -207,20 +211,20 @@ describe('import templates (TD-701)', () => {
     const list = await w.call('/api/v1/imports/templates', { as: 'administrator' });
     expect(list.status).toBe(200);
     expect(list.data['templates'].map((t: any) => t.id)).toEqual([
-      'clients.v1',
-      'cases.v1',
+      'clients.v2',
+      'cases.v2',
       'opening_balances.v1',
     ]);
     expect(list.data['limits']).toEqual({
       maxFileBytes: IMPORT_LIMITS.maxFileBytes,
       maxRows: IMPORT_LIMITS.maxRows,
     });
-    const file = await w.call('/api/v1/imports/templates/clients.v1/csv', { as: 'administrator' });
+    const file = await w.call('/api/v1/imports/templates/clients.v2/csv', { as: 'administrator' });
     expect(file.status).toBe(200);
     expect(file.headers.get('Content-Type')).toContain('text/csv');
-    expect(file.headers.get('Content-Disposition')).toContain('taxdesk-clients-v1.csv');
+    expect(file.headers.get('Content-Disposition')).toContain('taxdesk-clients-v2.csv');
     expect(file.text.split('\r\n')[0]).toBe(
-      importTemplate('clients.v1')
+      importTemplate('clients.v2')
         .columns.map((c) => c.name)
         .join(','),
     );
@@ -237,8 +241,8 @@ describe('import templates (TD-701)', () => {
 describe('import authorization (TD-705)', () => {
   it('restricts templates, dry runs, commits, and exports to administrators', async () => {
     const w = await world();
-    const content = csv('clients.v1', [clientRow('A-1', 'Synthetic Alpha', 1)]);
-    const created = await dryRun(w, 'clients.v1', content);
+    const content = csv('clients.v2', [clientRow('A-1', 'Synthetic Alpha', 1)]);
+    const created = await dryRun(w, 'clients.v2', content);
     expect(created.status).toBe(201);
     const id = created.data['id'] as string;
     for (const role of ['manager', 'consultant', 'billing', 'read_only'] as const) {
@@ -249,7 +253,7 @@ describe('import authorization (TD-705)', () => {
           await w.call('/api/v1/imports', {
             as: role,
             method: 'POST',
-            body: { template: 'clients.v1', fileName: 'x.csv', content: `${content} ` },
+            body: { template: 'clients.v2', fileName: 'x.csv', content: `${content} ` },
           })
         ).status,
       ).toBe(403);
@@ -274,16 +278,16 @@ describe('import authorization (TD-705)', () => {
 describe('dry run (TD-702)', () => {
   it('stores upload metadata and checksum and proposes counts without writing records', async () => {
     const w = await world();
-    const content = csv('clients.v1', [
+    const content = csv('clients.v2', [
       clientRow('A-1', 'Synthetic Alpha', 1, { email: 'alpha@example.test' }),
       clientRow('A-2', 'Synthetic Beta', 2),
       clientRow('B-1', 'Synthetic Gamma Traders', 0, { type: 'company', ntn: '0000003-1' }),
     ]);
-    const result = await dryRun(w, 'clients.v1', content, 'clients.csv');
+    const result = await dryRun(w, 'clients.v2', content, 'clients.csv');
     expect(result.status).toBe(201);
     expect(result.etag).toBe('"1"');
     expect(result.data).toMatchObject({
-      template: 'clients.v1',
+      template: 'clients.v2',
       kind: 'clients',
       fileName: 'clients.csv',
       rowCount: 3,
@@ -301,12 +305,12 @@ describe('dry run (TD-702)', () => {
 
   it('reports row-level errors by column and code without echoing values, and blocks commit', async () => {
     const w = await world();
-    const content = csv('clients.v1', [
+    const content = csv('clients.v2', [
       clientRow('A-1', 'Synthetic Alpha', 1, { email: 'not-an-email' }),
-      ['A-2', 'individual', 'Synthetic Beta', '', '', '', '', '', '', '', '', ''],
+      ['A-2', 'individual', 'Synthetic Beta', '', '', '', '', '', '', '', '', '', '', ''],
       clientRow('A-1', 'Synthetic Gamma', 1),
-      ['A-4', 'aop', 'Synthetic Delta', '', '00000-0000009-1', '', '', '', '', '', '', ''],
-      ['A-5', 'business', 'Synthetic Eps', '', '', '', '', '', '', '', '', ''],
+      ['A-4', 'aop', 'Synthetic Delta', '', '00000-0000009-1', '', '', '', '', '', '', '', '', ''],
+      ['A-5', 'business', 'Synthetic Eps', '', '', '', '', '', '', '', '', '', '', ''],
       [
         'bad ref!',
         'individual',
@@ -320,10 +324,12 @@ describe('dry run (TD-702)', () => {
         '',
         '',
         '',
+        '',
+        '',
       ],
       ['A-7', 'individual'],
     ]);
-    const result = await dryRun(w, 'clients.v1', content);
+    const result = await dryRun(w, 'clients.v2', content);
     expect(result.status).toBe(201);
     expect(result.data['status']).toBe('blocked');
     expect(result.data['plan'].error).toBe(7);
@@ -358,12 +364,12 @@ describe('dry run (TD-702)', () => {
 
   it('rejects malformed CSV, a wrong header, and oversized files as a whole', async () => {
     const w = await world();
-    const header = importTemplate('clients.v1')
+    const header = importTemplate('clients.v2')
       .columns.map((c) => c.name)
       .join(',');
     const unterminated = await dryRun(
       w,
-      'clients.v1',
+      'clients.v2',
       `${header}\r\nA-1,"individual,secret-value\r\n`,
     );
     expect(unterminated.status).toBe(400);
@@ -371,35 +377,35 @@ describe('dry run (TD-702)', () => {
     expect(unterminated.data['detail']).toContain('Line 2');
     expect(JSON.stringify(unterminated.data)).not.toContain('secret-value');
 
-    const binary = await dryRun(w, 'clients.v1', `${header}\r\nA-1\u0000x\r\n`);
+    const binary = await dryRun(w, 'clients.v2', `${header}\r\nA-1\u0000x\r\n`);
     expect(binary.status).toBe(400);
 
-    const wrongHeader = await dryRun(w, 'clients.v1', 'name,secret_column\r\nx,y\r\n');
+    const wrongHeader = await dryRun(w, 'clients.v2', 'name,secret_column\r\nx,y\r\n');
     expect(wrongHeader.status).toBe(400);
     expect(wrongHeader.data['detail']).toContain('missing external_ref');
     expect(JSON.stringify(wrongHeader.data)).not.toContain('secret_column');
 
     const tooMany = csv(
-      'clients.v1',
+      'clients.v2',
       Array.from({ length: IMPORT_LIMITS.maxRows + 1 }, (_, i) =>
         clientRow(`R-${String(i)}`, 'N', i),
       ),
     );
-    const many = await dryRun(w, 'clients.v1', tooMany);
+    const many = await dryRun(w, 'clients.v2', tooMany);
     expect(many.status).toBe(400);
     expect(many.data['detail']).toContain('more than');
 
     const huge = `${header}\r\n${'x'.repeat(IMPORT_LIMITS.maxFileBytes)}`;
-    const large = await dryRun(w, 'clients.v1', huge);
+    const large = await dryRun(w, 'clients.v2', huge);
     expect([400, 413]).toContain(large.status);
     expect(w.harness.state.importBatches.size).toBe(0);
   });
 
   it('keeps one open batch per file checksum until it is discarded', async () => {
     const w = await world();
-    const content = csv('clients.v1', [clientRow('A-1', 'Synthetic Alpha', 1)]);
-    const first = await dryRun(w, 'clients.v1', content);
-    const second = await dryRun(w, 'clients.v1', content);
+    const content = csv('clients.v2', [clientRow('A-1', 'Synthetic Alpha', 1)]);
+    const first = await dryRun(w, 'clients.v2', content);
+    const second = await dryRun(w, 'clients.v2', content);
     expect(second.status).toBe(409);
     expect(second.data['code']).toBe('IMPORT_DUPLICATE_SOURCE');
     expect(second.data['detail']).toContain(first.data['batchCode']);
@@ -410,15 +416,15 @@ describe('dry run (TD-702)', () => {
     });
     expect(discarded.status).toBe(200);
     expect(discarded.data['status']).toBe('discarded');
-    expect((await dryRun(w, 'clients.v1', content)).status).toBe(201);
+    expect((await dryRun(w, 'clients.v2', content)).status).toBe(201);
   });
 });
 
 describe('commit (TD-703)', () => {
   it('requires If-Match, an idempotency key, and the same file', async () => {
     const w = await world();
-    const content = csv('clients.v1', [clientRow('A-1', 'Synthetic Alpha', 1)]);
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const content = csv('clients.v2', [clientRow('A-1', 'Synthetic Alpha', 1)]);
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     const path = `/api/v1/imports/${batch['id'] as string}/commit`;
     expect(
       (await w.call(path, { as: 'administrator', method: 'POST', body: { content }, key: key() }))
@@ -444,14 +450,14 @@ describe('commit (TD-703)', () => {
 
   it('creates records with lineage and audit events, and a retry never duplicates them', async () => {
     const w = await world();
-    const content = csv('clients.v1', [
+    const content = csv('clients.v2', [
       clientRow('A-1', 'Synthetic Alpha', 1, {
         email: 'alpha@example.test',
         manager: 'imp-manager',
       }),
       clientRow('B-1', 'Synthetic Beta Traders', 0, { type: 'company', ntn: '0000003-1' }),
     ]);
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     const commitKey = key();
     const result = await commit(w, batch, content, commitKey);
     expect(result.status).toBe(200);
@@ -496,25 +502,25 @@ describe('commit (TD-703)', () => {
 
   it('imports individual, AOP, and company clients with the right identifiers (TD-208)', async () => {
     const w = await world();
-    const content = csv('clients.v1', [
+    const content = csv('clients.v2', [
       clientRow('T-1', 'Synthetic Person', 21),
       clientRow('T-2', 'Synthetic Partners', 0, { type: 'aop', ntn: '0000021-1' }),
       clientRow('T-3', 'Synthetic Company', 0, { type: 'company', ntn: '0000022-1' }),
       clientRow('T-4', 'Synthetic Unnumbered Partners', 0, { type: 'aop' }),
     ]);
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     const errors = await rows(w, batch['id'], '?action=error');
     expect(errors.map((row) => row['rowNumber'])).toEqual([5]);
     expect(errors[0]?.['errors']).toEqual(
       expect.arrayContaining([expect.objectContaining({ column: 'ntn', code: 'REQUIRED' })]),
     );
 
-    const valid = csv('clients.v1', [
+    const valid = csv('clients.v2', [
       clientRow('T-1', 'Synthetic Person', 21),
       clientRow('T-2', 'Synthetic Partners', 0, { type: 'aop', ntn: '0000021-1' }),
       clientRow('T-3', 'Synthetic Company', 0, { type: 'company', ntn: '0000022-1' }),
     ]);
-    const ready = (await dryRun(w, 'clients.v1', valid)).data;
+    const ready = (await dryRun(w, 'clients.v2', valid)).data;
     expect(ready['canCommit']).toBe(true);
     const result = await commit(w, ready, valid, key());
     expect(result.status).toBe(200);
@@ -532,12 +538,12 @@ describe('commit (TD-703)', () => {
     const w = await world();
     const total = IMPORT_LIMITS.commitChunkRows + 30;
     const content = csv(
-      'clients.v1',
+      'clients.v2',
       Array.from({ length: total }, (_, i) =>
         clientRow(`R-${String(i)}`, `Synthetic Person ${String(i)}`, i + 1),
       ),
     );
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     expect(batch['plan'].create).toBe(total);
     const imports = w.harness.repositories.imports;
     const original = imports.pendingRows.bind(imports);
@@ -571,8 +577,8 @@ describe('commit (TD-703)', () => {
 
   it('refuses a commit when data changed after the dry run until it is revalidated', async () => {
     const w = await world();
-    const content = csv('clients.v1', [clientRow('A-1', 'Synthetic Alpha', 1)]);
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const content = csv('clients.v2', [clientRow('A-1', 'Synthetic Alpha', 1)]);
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     const direct = await w.call('/api/v1/clients', {
       as: 'manager',
       method: 'POST',
@@ -610,17 +616,17 @@ describe('commit (TD-703)', () => {
 
   it('updates changed fields and skips unchanged rows when a reference is imported again', async () => {
     const w = await world();
-    const first = csv('clients.v1', [
+    const first = csv('clients.v2', [
       clientRow('A-1', 'Synthetic Alpha', 1),
       clientRow('A-2', 'Synthetic Beta', 2),
     ]);
-    const batch = (await dryRun(w, 'clients.v1', first)).data;
+    const batch = (await dryRun(w, 'clients.v2', first)).data;
     expect((await commit(w, batch, first)).status).toBe(200);
-    const second = csv('clients.v1', [
+    const second = csv('clients.v2', [
       clientRow('A-1', 'Synthetic Alpha Renamed', 1, { notes: 'corrected' }),
       clientRow('A-2', 'Synthetic Beta', 2),
     ]);
-    const plan = (await dryRun(w, 'clients.v1', second)).data;
+    const plan = (await dryRun(w, 'clients.v2', second)).data;
     expect(plan['plan']).toMatchObject({ create: 0, update: 1, skip: 1 });
     const done = await commit(w, plan, second);
     expect(done.data['outcomes']).toMatchObject({ updated: 1, skipped: 1 });
@@ -630,8 +636,8 @@ describe('commit (TD-703)', () => {
     expect(renamed?.notes).toBe('corrected');
     expect(w.harness.state.clients.size).toBe(2);
 
-    const changedId = csv('clients.v1', [clientRow('A-1', 'Synthetic Alpha Renamed', 5)]);
-    const conflict = (await dryRun(w, 'clients.v1', changedId)).data;
+    const changedId = csv('clients.v2', [clientRow('A-1', 'Synthetic Alpha Renamed', 5)]);
+    const conflict = (await dryRun(w, 'clients.v2', changedId)).data;
     expect(conflict['plan'].error).toBe(1);
     const [row] = await rows(w, conflict['id']);
     expect(row?.['reason']).toBe('IDENTIFIER_CHANGED');
@@ -653,12 +659,12 @@ describe('review and correction (TD-704)', () => {
       },
     });
     expect(existing.status).toBe(201);
-    const content = csv('clients.v1', [
+    const content = csv('clients.v2', [
       clientRow('A-1', 'Synthetic Alpha', 1),
       clientRow('A-2', 'Synthetic Omega', 2, { phone: '0300 0000002' }),
       clientRow('A-3', 'Synthetic Omega Two', 3, { phone: '+92 300 0000002' }),
     ]);
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     expect(batch['status']).toBe('blocked');
     expect(batch['plan']).toMatchObject({ create: 1, review: 2 });
     const reviews = await rows(w, batch['id'], '?action=review');
@@ -720,11 +726,11 @@ describe('review and correction (TD-704)', () => {
 
   it('exports row errors, skips, and decisions as sanitized CSV with audit', async () => {
     const w = await world();
-    const content = csv('clients.v1', [
+    const content = csv('clients.v2', [
       clientRow('A-1', '=HYPERLINK("x")', 1, { email: 'bad@@example' }),
       clientRow('A-2', 'Synthetic Beta', 2),
     ]);
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     const exported = await w.call(`/api/v1/imports/${batch['id'] as string}/rows.csv`, {
       as: 'administrator',
     });
@@ -749,11 +755,11 @@ describe('review and correction (TD-704)', () => {
 
 describe('active cases and opening balances', () => {
   async function importClients(w: World): Promise<void> {
-    const content = csv('clients.v1', [
+    const content = csv('clients.v2', [
       clientRow('C-1', 'Synthetic Alpha', 1),
       clientRow('C-2', 'Synthetic Beta', 2),
     ]);
-    const batch = (await dryRun(w, 'clients.v1', content)).data;
+    const batch = (await dryRun(w, 'clients.v2', content)).data;
     expect((await commit(w, batch, content)).status).toBe(200);
   }
 
@@ -771,10 +777,10 @@ describe('active cases and opening balances', () => {
     );
     expect(published.status).toBe(200);
     await importClients(w);
-    const content = csv('cases.v1', [
-      ['T-1', 'C-1', 'Income tax return', '2026', '', '', '', '', ''],
+    const content = csv('cases.v2', [
+      ['T-1', 'C-1', 'Income tax return', '2026', '', '', '', '', '', ''],
     ]);
-    const batch = (await dryRun(w, 'cases.v1', content)).data;
+    const batch = (await dryRun(w, 'cases.v2', content)).data;
     expect(batch['plan']).toMatchObject({ create: 1, error: 0 });
     const done = await commit(w, batch, content);
     expect(done.data['outcomes']).toMatchObject({ created: 1 });
@@ -788,26 +794,27 @@ describe('active cases and opening balances', () => {
     const w = await world();
     await catalog(w);
     await importClients(w);
-    const content = csv('cases.v1', [
+    const content = csv('cases.v2', [
       [
         'T-1',
         'C-1',
         'income tax RETURN',
         '2026',
+        '',
         '2026-09-30',
         '',
         'imp-consultant',
         'imp-manager',
         '',
       ],
-      ['T-2', 'CL-00002', 'Income tax return', '2026', '', 'in_preparation', '', '', 'note'],
-      ['T-3', 'C-9', 'Income tax return', '2026', '', '', '', '', ''],
-      ['T-4', 'C-1', 'Bookkeeping', '2026', '', '', '', '', ''],
-      ['T-5', 'C-1', 'Income tax return', '2026', '', '', '', '', ''],
-      ['T-6', 'C-2', 'Income tax return', '2025', '', 'filed', '', '', ''],
-      ['T-7', 'C-2', 'Income tax return', '2024', '', '', 'imp-billing', '', ''],
+      ['T-2', 'CL-00002', 'Income tax return', '2026', '', '', 'in_preparation', '', '', 'note'],
+      ['T-3', 'C-9', 'Income tax return', '2026', '', '', '', '', '', ''],
+      ['T-4', 'C-1', 'Bookkeeping', '2026', '', '', '', '', '', ''],
+      ['T-5', 'C-1', 'Income tax return', '2026', '', '', '', '', '', ''],
+      ['T-6', 'C-2', 'Income tax return', '2025', '', '', 'filed', '', '', ''],
+      ['T-7', 'C-2', 'Income tax return', '2024', '', '', '', 'imp-billing', '', ''],
     ]);
-    const batch = (await dryRun(w, 'cases.v1', content)).data;
+    const batch = (await dryRun(w, 'cases.v2', content)).data;
     const planned = await rows(w, batch['id']);
     const reason = (row: number) => planned.find((r) => r['rowNumber'] === row)?.['reason'];
     expect(reason(4)).toBe('CLIENT_NOT_FOUND');
@@ -817,21 +824,22 @@ describe('active cases and opening balances', () => {
     expect(reason(8)).toBe('USER_NOT_FOUND');
     expect(batch['plan']).toMatchObject({ create: 2, error: 5 });
 
-    const fixed = csv('cases.v1', [
+    const fixed = csv('cases.v2', [
       [
         'T-1',
         'C-1',
         'income tax RETURN',
         '2026',
+        '',
         '2026-09-30',
         '',
         'imp-consultant',
         'imp-manager',
         '',
       ],
-      ['T-2', 'CL-00002', 'Income tax return', '2026', '', 'in_preparation', '', '', 'note'],
+      ['T-2', 'CL-00002', 'Income tax return', '2026', '', '', 'in_preparation', '', '', 'note'],
     ]);
-    const good = (await dryRun(w, 'cases.v1', fixed)).data;
+    const good = (await dryRun(w, 'cases.v2', fixed)).data;
     const done = await commit(w, good, fixed);
     expect(done.data['outcomes']).toMatchObject({ created: 2 });
     const cases = [...w.harness.state.cases.values()];
@@ -846,10 +854,10 @@ describe('active cases and opening balances', () => {
     expect(history.map((h) => h.toStatusKey)).toEqual(['intake', 'in_preparation']);
 
     // The same open case again (another reference) is linked, not duplicated.
-    const again = csv('cases.v1', [
-      ['T-9', 'C-1', 'Income tax return', '2026', '', '', '', '', ''],
+    const again = csv('cases.v2', [
+      ['T-9', 'C-1', 'Income tax return', '2026', '', '', '', '', '', ''],
     ]);
-    const linked = (await dryRun(w, 'cases.v1', again)).data;
+    const linked = (await dryRun(w, 'cases.v2', again)).data;
     expect(linked['plan']).toMatchObject({ skip: 1 });
     const [row] = await rows(w, linked['id']);
     expect(row?.['reason']).toBe('EXISTING_CASE');

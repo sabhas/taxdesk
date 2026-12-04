@@ -73,6 +73,8 @@ describe('server-side permission enforcement', () => {
     for (const path of [
       '/api/v1/auth/session',
       '/api/v1/firm/settings',
+      '/api/v1/firm/sales-tax/mapping',
+      '/api/v1/firm/sales-tax/runs',
       '/api/v1/admin/users',
       '/api/v1/admin/audit-events',
     ]) {
@@ -127,6 +129,44 @@ describe('server-side permission enforcement', () => {
         expect(firmWrite.status).toBe(403);
       }
       expect(firmRead.status).toBe(200);
+    }
+  });
+
+  it('enforces the role matrix on the monthly sales tax routes (Epic 10)', async () => {
+    for (const role of ROLE_MATRIX) {
+      const harness = createTestHarness();
+      await seedFirm(harness);
+      const { user } = await seedUser(harness, {
+        username: `st-${role.replace('_', '-')}`,
+        password: PASSWORD,
+        role,
+        mfaEnrolled: true,
+      });
+      const { cookie } = await sessionCookieFor(harness, user);
+      const app = appFor(harness);
+      const mappingRead = await call(app, '/api/v1/firm/sales-tax/mapping', { cookie });
+      const runsRead = await call(app, '/api/v1/firm/sales-tax/runs', { cookie });
+      const mappingWrite = await call(app, '/api/v1/firm/sales-tax/mapping', {
+        method: 'PUT',
+        cookie,
+        headers: { 'If-Match': '"1"' },
+        body: { gstServiceTypeId: null, pstServiceTypeId: null },
+      });
+      const runNow = await call(app, '/api/v1/firm/sales-tax/runs', {
+        method: 'POST',
+        cookie,
+        headers: { 'Idempotency-Key': `authz-run-${role}-0000000001` },
+        body: {},
+      });
+      expect(mappingRead.status).toBe(200);
+      expect(runsRead.status).toBe(200);
+      if (role === 'administrator') {
+        expect(mappingWrite.status).toBe(200);
+        expect(runNow.status).toBe(201);
+      } else {
+        expect(mappingWrite.status).toBe(403);
+        expect(runNow.status).toBe(403);
+      }
     }
   });
 

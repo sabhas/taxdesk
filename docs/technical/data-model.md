@@ -528,12 +528,53 @@ Permissions `bookkeeping.read`, `.manage`, `.reverse` are seeded by the same
 migration. Audit actions are `bookkeeping.*` (category, entry, receipt, period,
 report export).
 
+## Recurring sales tax returns (Epic 10)
+
+Migration `0018_recurring_sales_tax_returns.sql` (ADR 0016). Monthly tax periods
+on cases, sales tax registration on clients, and the monthly job that opens each
+registered client's return case.
+
+- `service_types.filing_frequency` (`annual` default, or `monthly`) and
+  `monthly_due_day` (1–28, set exactly when monthly). A trigger refuses a
+  frequency change once the service has any case. STR Original (`…030021`), STR
+  Revised (`…030022`), and PSTR (`…030035`) are monthly with due day 18; STR
+  Original and PSTR block duplicates, STR Revised warns.
+- `tax_cases.tax_period` (a date on the 1st of a month; `YYYY-MM` on the wire) and
+  `opened_automatically`. An insert trigger requires a period exactly when the
+  service is monthly and checks that `tax_year` is the July–June year containing
+  it (November 2026 is tax year 2027). An update trigger makes both columns
+  immutable. An automatic case has a period and no `created_by`.
+- `tax_cases_automatic_period_key`: unique on `(client_id, service_type_id,
+  tax_period)` where `opened_automatically`, so repeated or concurrent job runs
+  open one case. `tax_cases_period_idx` serves duplicate checks and the cases-page
+  period filter.
+- `clients.registered_for_gst` / `gst_registered_since` and
+  `registered_for_pst` / `pst_registered_since`. A check keeps each flag and its
+  date together; the date is when the flag was last turned on.
+- `sales_tax_settings`: singleton row with `gst_service_type_id`,
+  `pst_service_type_id`, `updated_by`, `updated_at`, and `version` for `If-Match`.
+  Seeded with STR Original and PSTR when they exist.
+- `sales_tax_job_runs`: append-only, one row per finished run: `trigger`
+  (`schedule` or `manual`), `tax_period`, `status` (`succeeded` or `failed`),
+  start and finish times, created/skipped/failed counts, `details` (registration,
+  outcome, and client/case IDs and codes only), `requested_by` (set exactly for
+  manual runs), and `request_id`.
+- `import_batches.template_id` also accepts `clients.v2` and `cases.v2`.
+
+The period rules live in `packages/shared/src/tax-period.ts`: the period a date
+covers (the previous month), its opening date (the 1st of the next month), the
+tax year, and the due date (the due day of the month after the period). The
+API, web app, import planner, and job all use them. Audit actions are
+`sales_tax.mapping_updated` and `sales_tax_job.run_requested`, `.run_completed`,
+`.run_failed`; automatic cases write `case.created` with `source: "monthly_job"`.
+
 ## Integrity rules
 
 - Tax identifiers use encrypted ciphertext for display and an HMAC blind index for exact duplicate detection.
 - Client groups are one level deep: a group head has no parent, and a member has no members.
 - A case retains a snapshot of its selected workflow and checklist template version.
 - Status history is append-only.
+- A monthly case's period and tax year never change, and the job opens at most one case per client, service, and period.
 - Draft invoices may change; final invoices, payments, and reversals cannot be edited or deleted.
 - A payment reversal references one original payment and may not exceed that payment's unreversed amount.
 - Invoice balance is derived and updated atomically within the transaction that changes financial entries.

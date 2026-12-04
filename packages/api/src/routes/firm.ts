@@ -1,9 +1,23 @@
 import { Hono, type Context } from 'hono';
-import { FIRM_LOGO_LIMITS, FirmSettingsSchema, FirmSettingsUpdateSchema } from '@taxdesk/shared';
+import {
+  FIRM_LOGO_LIMITS,
+  FirmSettingsSchema,
+  FirmSettingsUpdateSchema,
+  SalesTaxJobRunRequestSchema,
+  SalesTaxJobRunSchema,
+  SalesTaxJobStatusResponseSchema,
+  SalesTaxMappingSchema,
+  SalesTaxMappingUpdateSchema,
+} from '@taxdesk/shared';
 import { logoValidationError } from '../domain/auth/firm-service.js';
 import type { AppEnv } from '../types.js';
 import { protect } from '../middleware/auth.js';
-import { parseJsonBody, requireIfMatch, setEtag } from '../transport/request.js';
+import {
+  parseJsonBody,
+  requireIdempotencyKey,
+  requireIfMatch,
+  setEtag,
+} from '../transport/request.js';
 
 export const firmRoutes = new Hono<AppEnv>();
 
@@ -96,5 +110,61 @@ firmRoutes.delete(
     });
     setEtag(c, settings.version);
     return c.json(FirmSettingsSchema.parse(settings));
+  },
+);
+
+// ---------------------------------------------------------------------------
+// Monthly sales tax returns (Epic 10, TD-1005, TD-1007)
+// ---------------------------------------------------------------------------
+
+firmRoutes.get(
+  '/firm/sales-tax/mapping',
+  protect({ access: 'permission', permission: 'firm.settings.read' }),
+  async (c) => {
+    const mapping = await c.get('dependencies').salesTaxService.getMapping();
+    setEtag(c, mapping.version);
+    return c.json(SalesTaxMappingSchema.parse(mapping));
+  },
+);
+
+firmRoutes.put(
+  '/firm/sales-tax/mapping',
+  protect({ access: 'permission', permission: 'firm.settings.manage' }),
+  async (c) => {
+    const request = await parseJsonBody(c, SalesTaxMappingUpdateSchema);
+    const expectedVersion = requireIfMatch(c);
+    const mapping = await c.get('dependencies').salesTaxService.updateMapping({
+      actor: c.get('actor'),
+      request,
+      expectedVersion,
+      requestId: c.get('requestId'),
+    });
+    setEtag(c, mapping.version);
+    return c.json(SalesTaxMappingSchema.parse(mapping));
+  },
+);
+
+firmRoutes.get(
+  '/firm/sales-tax/runs',
+  protect({ access: 'permission', permission: 'firm.settings.read' }),
+  async (c) => {
+    const status = await c.get('dependencies').salesTaxService.status();
+    c.header('Cache-Control', 'no-store');
+    return c.json(SalesTaxJobStatusResponseSchema.parse(status));
+  },
+);
+
+firmRoutes.post(
+  '/firm/sales-tax/runs',
+  protect({ access: 'permission', permission: 'firm.settings.manage' }),
+  async (c) => {
+    await parseJsonBody(c, SalesTaxJobRunRequestSchema);
+    const idempotencyKey = requireIdempotencyKey(c);
+    const { run, replayed } = await c.get('dependencies').salesTaxService.runNow({
+      actor: c.get('actor'),
+      idempotencyKey,
+      requestId: c.get('requestId'),
+    });
+    return c.json(SalesTaxJobRunSchema.parse(run), replayed ? 200 : 201);
   },
 );

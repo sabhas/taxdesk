@@ -7,6 +7,10 @@ import {
   addDaysToDate,
   calendarDateIn,
   formatMinorAmount,
+  formatTaxPeriod,
+  periodCoveredOn,
+  periodDueDate,
+  taxYearForPeriod,
   type CasePerson,
   type ClientListItem,
   type ServiceType,
@@ -42,6 +46,8 @@ interface FormState {
   clientId: string;
   serviceTypeId: string;
   taxYear: string;
+  /** `YYYY-MM`, for a monthly service only (Epic 10). */
+  taxPeriod: string;
   dueDate: string;
   primaryConsultantUserId: string;
   reviewerUserId: string;
@@ -77,6 +83,7 @@ export function CaseCreatePage() {
     clientId: parameters.get('client') ?? '',
     serviceTypeId: '',
     taxYear: String(currentTaxYear(today)),
+    taxPeriod: periodCoveredOn(today),
     dueDate: '',
     primaryConsultantUserId: canAssign ? '' : userId,
     reviewerUserId: '',
@@ -117,6 +124,8 @@ export function CaseCreatePage() {
                 parentClient: client.parentClient,
                 memberCount: client.groupMembers.length,
                 state: client.state,
+                registeredForGst: client.registeredForGst,
+                registeredForPst: client.registeredForPst,
                 updatedAt: client.updatedAt,
               },
               ...choices,
@@ -138,6 +147,8 @@ export function CaseCreatePage() {
     };
   }, []);
 
+  const selectedService = services.find((service) => service.id === form.serviceTypeId);
+
   function set<K extends keyof FormState>(key: K, value: FormState[K]): void {
     setForm((current) => ({ ...current, [key]: value }));
     setErrors((current) => ({ ...current, [key]: undefined }));
@@ -152,18 +163,35 @@ export function CaseCreatePage() {
       dueDate:
         service === undefined
           ? current.dueDate
-          : addDaysToDate(today, service.defaultDeadlineOffsetDays),
+          : service.filingFrequency === 'monthly' && service.monthlyDueDay !== null
+            ? periodDueDate(current.taxPeriod, service.monthlyDueDay)
+            : addDaysToDate(today, service.defaultDeadlineOffsetDays),
     }));
     setErrors({});
     setDuplicate(null);
   }
 
+  function choosePeriod(taxPeriod: string): void {
+    const service = services.find((entry) => entry.id === form.serviceTypeId);
+    setForm((current) => ({
+      ...current,
+      taxPeriod,
+      dueDate:
+        service?.monthlyDueDay != null && /^\d{4}-\d{2}$/u.test(taxPeriod)
+          ? periodDueDate(taxPeriod, service.monthlyDueDay)
+          : current.dueDate,
+    }));
+    setErrors((current) => ({ ...current, taxPeriod: undefined }));
+    setDuplicate(null);
+  }
+
   async function submit(event: SubmitEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault();
+    const monthly = selectedService?.filingFrequency === 'monthly';
     const parsed = CaseCreateRequestSchema.safeParse({
       clientId: form.clientId,
       serviceTypeId: form.serviceTypeId,
-      taxYear: Number(form.taxYear),
+      ...(monthly ? { taxPeriod: form.taxPeriod } : { taxYear: Number(form.taxYear) }),
       dueDate: form.dueDate,
       primaryConsultantUserId:
         form.primaryConsultantUserId.length === 0 ? null : form.primaryConsultantUserId,
@@ -208,7 +236,6 @@ export function CaseCreatePage() {
     }
   }
 
-  const selectedService = services.find((service) => service.id === form.serviceTypeId);
   const field = (name: FieldName) => ({
     'aria-invalid': errors[name] !== undefined,
     'aria-describedby': errors[name] === undefined ? undefined : `${headingId}-${name}-error`,
@@ -290,20 +317,42 @@ export function CaseCreatePage() {
                   )}
                   {error('serviceTypeId')}
                 </Field>
-                <Field data-invalid={errors.taxYear !== undefined}>
-                  <FieldLabel htmlFor={`${headingId}-year`}>Tax year</FieldLabel>
-                  <Input
-                    id={`${headingId}-year`}
-                    inputMode="numeric"
-                    maxLength={4}
-                    value={form.taxYear}
-                    {...field('taxYear')}
-                    onChange={(event) => {
-                      set('taxYear', event.target.value);
-                    }}
-                  />
-                  {error('taxYear')}
-                </Field>
+                {selectedService?.filingFrequency === 'monthly' ? (
+                  <Field data-invalid={errors.taxPeriod !== undefined}>
+                    <FieldLabel htmlFor={`${headingId}-period`}>Tax period (month)</FieldLabel>
+                    <Input
+                      id={`${headingId}-period`}
+                      type="month"
+                      value={form.taxPeriod}
+                      aria-describedby={`${headingId}-period-help${errors.taxPeriod === undefined ? '' : ` ${headingId}-taxPeriod-error`}`}
+                      aria-invalid={errors.taxPeriod !== undefined}
+                      onChange={(event) => {
+                        choosePeriod(event.target.value);
+                      }}
+                    />
+                    <FieldDescription id={`${headingId}-period-help`}>
+                      {/^\d{4}-\d{2}$/u.test(form.taxPeriod)
+                        ? `${formatTaxPeriod(form.taxPeriod)} is in tax year ${String(taxYearForPeriod(form.taxPeriod))}.`
+                        : 'The month the return covers.'}
+                    </FieldDescription>
+                    {error('taxPeriod')}
+                  </Field>
+                ) : (
+                  <Field data-invalid={errors.taxYear !== undefined}>
+                    <FieldLabel htmlFor={`${headingId}-year`}>Tax year</FieldLabel>
+                    <Input
+                      id={`${headingId}-year`}
+                      inputMode="numeric"
+                      maxLength={4}
+                      value={form.taxYear}
+                      {...field('taxYear')}
+                      onChange={(event) => {
+                        set('taxYear', event.target.value);
+                      }}
+                    />
+                    {error('taxYear')}
+                  </Field>
+                )}
                 <Field data-invalid={errors.dueDate !== undefined}>
                   <FieldLabel htmlFor={`${headingId}-due`}>Due date</FieldLabel>
                   <Input

@@ -66,6 +66,8 @@ function client(overrides: Partial<Client> = {}): Client {
     groupMembers: [],
     aopMembers: [],
     aopMemberships: [],
+    registeredForGst: false,
+    registeredForPst: false,
     state: 'active',
     archivedAt: null,
     createdAt: NOW,
@@ -88,6 +90,8 @@ function listItem(source: Client): ClientListItem {
     assignedManager: source.assignedManager,
     parentClient: source.parentClient,
     memberCount: source.groupMembers.length,
+    registeredForGst: source.registeredForGst,
+    registeredForPst: source.registeredForPst,
     state: source.state,
     updatedAt: source.updatedAt,
   };

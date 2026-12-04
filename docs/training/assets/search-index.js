@@ -140,7 +140,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Configuration and secrets",
   "url": "operators/configuration.html",
   "track": "Operators",
-  "keywords": "Every value TaxDesk reads, where it lives in each environment, and what happens if it is missing or changed. 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY auth:recover … disable-mfa CLIENT_DATA_ENCRYPTION_KEY CLIENT_IDENTIFIER_INDEX_KEY STORAGE_TOKEN_ENCRYPTION_KEY TURNSTILE_SECRET_KEY ONEDRIVE_CLIENT_SECRET openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' packages/api/wrangler.toml [vars] [env.staging.vars] [env.production.vars] ENVIRONMENT development staging production RELEASE_VERSION /health 0.0.0 APP_PUBLIC_URL <APP_PUBLIC_URL>/settings/storage/callback APP_ORIGIN TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID ONEDRIVE_AUTHORITY consumers DOCUMENT_MAX_UPLOAD_BYTES 262144000 HYPERDRIVE localConnectionString 2c20141d82af41759636c76e43c0da4c REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID API taxdesk-api taxdesk-api-staging taxdesk-api-production DATABASE_URL db:migrate* auth:bootstrap auth:recover ops:* ci:db-posture --database-url .env.local .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE pnpm dev:api TAXDESK_MIGRATIONS_TEST_DATABASE_URL TAXDESK_API_TEST_DATABASE_URL _test BACKUP_ENCRYPTION_KEY ops:backup-export ops:backup-decrypt STAGING_WEB_URL ci:staging-smoke CLOUDFLARE_API_TO",
+  "keywords": "Every value TaxDesk reads, where it lives in each environment, and what happens if it is missing or changed. 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY auth:recover … disable-mfa CLIENT_DATA_ENCRYPTION_KEY CLIENT_IDENTIFIER_INDEX_KEY STORAGE_TOKEN_ENCRYPTION_KEY TURNSTILE_SECRET_KEY ONEDRIVE_CLIENT_SECRET openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' packages/api/wrangler.toml [vars] [env.staging.vars] [env.production.vars] ENVIRONMENT development staging production RELEASE_VERSION /health 0.0.0 APP_PUBLIC_URL <APP_PUBLIC_URL>/settings/storage/callback APP_ORIGIN TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID ONEDRIVE_AUTHORITY consumers DOCUMENT_MAX_UPLOAD_BYTES 262144000 HYPERDRIVE localConnectionString 2c20141d82af41759636c76e43c0da4c REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID API taxdesk-api taxdesk-api-staging taxdesk-api-production 5 19 * * * [env.staging.triggers] [env.production.triggers] wrangler deploy wrangler dev --test-scheduled /__scheduled?cron=5+19+*+*+* DATABASE_URL db:migrate* auth:bootstrap auth:recover ops:* ci:db-posture --database-url .env.local .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE pnpm dev:api TAXDESK_MIGRATIONS_TEST_DATABASE_URL TAXDESK_AP",
   "sections": [
    [
     "worker-secrets",
@@ -153,6 +153,10 @@ window.TAXDESK_GUIDE_INDEX = [
    [
     "bindings",
     "Bindings"
+   ],
+   [
+    "cron",
+    "Cron trigger"
    ],
    [
     "cli-env",
@@ -272,7 +276,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Production go-live",
   "url": "operators/production.html",
   "track": "Operators",
-  "keywords": "Production holds real client data, so it has a gate in front of it. This page lists what must be true first, then how to provision and deploy. packages/api/wrangler.toml REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID docs/product/production-readiness-review.md PLATFORM_POSTURE_EVIDENCE_JSON ci:backup-check backup-export.yml ci:backup-verify restore-evidence.json docs/guides/migration-rehearsal.md docs/product/security-review-2026-11.md taxdesk-production wrangler.toml [env.production.vars] RELEASE_VERSION APP_PUBLIC_URL TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID wrangler secret put … --env production /health production /api/v1/app-info pnpm auth:bootstrap auth.login_failed",
+  "keywords": "Production holds real client data, so it has a gate in front of it. This page lists what must be true first, then how to provision and deploy. packages/api/wrangler.toml REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID docs/product/production-readiness-review.md PLATFORM_POSTURE_EVIDENCE_JSON ci:backup-check backup-export.yml ci:backup-verify restore-evidence.json docs/guides/migration-rehearsal.md docs/product/security-review-2026-11.md taxdesk-production wrangler.toml [env.production.vars] RELEASE_VERSION APP_PUBLIC_URL TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID wrangler secret put … --env production /health production /api/v1/app-info pnpm auth:bootstrap sales_tax_job.* auth.login_failed",
   "sections": [
    [
     "gate",
@@ -403,7 +407,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Administration",
   "url": "staff/administration.html",
   "track": "Staff",
-  "keywords": "Managing people, firm settings, document storage, and the audit trail. Only administrators see these pages; everyone else can view firm settings. a.khan Asia/Karachi INV INV-00001 RCP firm.logo_updated firm.logo_removed billing.* auth.* •••••-••••567-1 firm.bootstrapped auth.login_failed user.recovery_* client.created case.created billing.invoice_finalized import.row_decided import.committed import.exceptions_exported",
+  "keywords": "Managing people, firm settings, document storage, and the audit trail. Only administrators see these pages; everyone else can view firm settings. a.khan Asia/Karachi INV INV-00001 RCP firm.logo_updated firm.logo_removed sales_tax.mapping_updated sales_tax_job.run_requested sales_tax_job.run_completed .run_failed billing.* auth.* •••••-••••567-1 firm.bootstrapped auth.login_failed user.recovery_* client.created case.created billing.invoice_finalized import.row_decided import.committed import.exceptions_exported",
   "sections": [
    [
     "users",
@@ -424,6 +428,18 @@ window.TAXDESK_GUIDE_INDEX = [
    [
     "firm-logo",
     "Firm logo"
+   ],
+   [
+    "sales-tax-job",
+    "Monthly sales tax returns"
+   ],
+   [
+    "sales-tax-services",
+    "Which service each registration opens"
+   ],
+   [
+    "sales-tax-runs",
+    "Recent runs and Run now"
    ],
    [
     "storage",
@@ -546,6 +562,10 @@ window.TAXDESK_GUIDE_INDEX = [
     "Open a case"
    ],
    [
+    "monthly",
+    "Monthly returns"
+   ],
+   [
     "page",
     "The case page"
    ],
@@ -575,7 +595,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Clients",
   "url": "staff/clients.html",
   "track": "Staff",
-  "keywords": "The client record is the anchor for cases, documents, and invoices. TaxDesk protects identifiers, stops duplicates, and never lets two people silently overwrite each other. CL-00001 0300… 92300… CL-00042 •••••-••••567-1 33.33",
+  "keywords": "The client record is the anchor for cases, documents, and invoices. TaxDesk protects identifiers, stops duplicates, and never lets two people silently overwrite each other. CL-00001 0300… 92300… CL-00042 clients.manage •••••-••••567-1 33.33",
   "sections": [
    [
     "find",
@@ -584,6 +604,10 @@ window.TAXDESK_GUIDE_INDEX = [
    [
     "create",
     "Create a client"
+   ],
+   [
+    "sales-tax",
+    "Sales tax registration"
    ],
    [
     "duplicates",
@@ -643,7 +667,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Data import",
   "url": "staff/data-import.html",
   "track": "Staff",
-  "keywords": "Bring existing clients, open cases, and opening balances in from spreadsheets. Nothing is written until a dry run is clean and you commit it. A dropped connection never imports anything twice. Full reference: docs/guides/data-import.md . docs/guides/data-import.md clients.v1 docs/templates/imports/clients-v1.csv cases.v1 docs/templates/imports/cases-v1.csv opening_balances.v1 docs/templates/imports/opening-balances-v1.csv external_ref client_type individual aop company YYYY-MM-DD IMPORT_FILE_INVALID 413 IMPORT_DUPLICATE_SOURCE IMPORT_NOT_COMMITTABLE IMPORT_SOURCE_MISMATCH IMPORT_STALE IMPORT_ALREADY_COMMITTED IDENTIFIER_CHANGED EXISTING_CASE docs/guides/migration-rehearsal.md",
+  "keywords": "Bring existing clients, open cases, and opening balances in from spreadsheets. Nothing is written until a dry run is clean and you commit it. A dropped connection never imports anything twice. Full reference: docs/guides/data-import.md . docs/guides/data-import.md clients.v2 docs/templates/imports/clients-v2.csv cases.v2 docs/templates/imports/cases-v2.csv opening_balances.v1 docs/templates/imports/opening-balances-v1.csv registered_for_gst registered_for_pst yes tax_period YYYY-MM 2026-11 tax_year external_ref client_type individual aop company YYYY-MM-DD IMPORT_FILE_INVALID 413 IMPORT_DUPLICATE_SOURCE IMPORT_NOT_COMMITTABLE IMPORT_SOURCE_MISMATCH IMPORT_STALE IMPORT_ALREADY_COMMITTED IDENTIFIER_CHANGED EXISTING_CASE PERIOD_REQUIRED PERIOD_NOT_ALLOWED PERIOD_YEAR_MISMATCH docs/guides/migration-rehearsal.md",
   "sections": [
    [
     "templates",
@@ -798,7 +822,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Services and workflows",
   "url": "staff/services-workflows.html",
   "track": "Staff",
-  "keywords": "Set these up before anyone opens a case. A workflow defines the statuses and checklist a case follows. A service is something the firm sells (for example \"Individual income tax return\"), with a default fee and deadline. Every service belongs to one category and has one workflow. One workflow can serve many services. Staff never choose a workflow when they open a case: the case follows its service's workflow. 0016 in_review",
+  "keywords": "Set these up before anyone opens a case. A workflow defines the statuses and checklist a case follows. A service is something the firm sells (for example \"Individual income tax return\"), with a default fee and deadline. Every service belongs to one category and has one workflow. One workflow can serve many services. Staff never choose a workflow when they open a case: the case follows its service's workflow. 0016 0018 in_review",
   "sections": [
    [
     "defaults",

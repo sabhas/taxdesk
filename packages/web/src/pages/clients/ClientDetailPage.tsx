@@ -223,6 +223,16 @@ export function ClientDetailPage() {
             <Badge variant={archived ? 'secondary' : 'success'}>
               {archived ? 'Archived' : 'Active'}
             </Badge>
+            {client.registeredForGst && (
+              <Badge variant="outline" title="Registered for GST (Sales Tax)">
+                GST
+              </Badge>
+            )}
+            {client.registeredForPst && (
+              <Badge variant="outline" title="Registered for PST (Sales Tax on Services)">
+                PST
+              </Badge>
+            )}
           </span>
         }
         actions={
@@ -282,6 +292,16 @@ export function ClientDetailPage() {
                 </Detail>
                 <Detail term="Assigned manager">
                   {client.assignedManager?.displayName ?? 'Unassigned'}
+                </Detail>
+                <Detail term="Sales tax registration">
+                  {client.registeredForGst || client.registeredForPst
+                    ? [
+                        client.registeredForGst ? 'GST (Sales Tax)' : null,
+                        client.registeredForPst ? 'PST (Sales Tax on Services)' : null,
+                      ]
+                        .filter((part) => part !== null)
+                        .join(', ')
+                    : 'Not registered'}
                 </Detail>
                 {client.parentClient !== null && (
                   <Detail term="Part of">

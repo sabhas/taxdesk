@@ -16,6 +16,8 @@ export interface ClientRecord {
   readonly assignedManagerUserId: string | null;
   /** Group head (TD-207). Groups are one level deep: a head never has a parent. */
   readonly parentClientId: string | null;
+  /** Sales tax registration (Epic 10) and when each flag was last turned on (UTC). */
+  readonly salesTax: SalesTaxRegistrationState;
   readonly createdBy: string | null;
   /** Archive timestamp; `null` while the client is active. */
   readonly deletedAt: string | null;
@@ -63,6 +65,17 @@ export interface ClientChanges {
   readonly notes: string;
   readonly assignedManagerUserId: string | null;
   readonly parentClientId: string | null;
+  readonly salesTax: SalesTaxRegistrationState;
+}
+
+/**
+ * A client's sales tax registration (Epic 10). `*Since` is the time the flag
+ * was last turned on, `null` while it is off; the monthly job opens the first
+ * case for the month the flag was turned on.
+ */
+export interface SalesTaxRegistrationState {
+  readonly gstSince: string | null;
+  readonly pstSince: string | null;
 }
 
 /** Pre-normalized search terms. Each non-null term is OR-ed with the others. */
@@ -96,6 +109,8 @@ export interface ClientListFilter {
    * `eligible_parents`: clients without a parent.
    */
   readonly grouping: 'heads' | 'eligible_parents' | null;
+  /** Only clients registered for GST or PST (Epic 10). Absent means any. */
+  readonly registration?: 'gst' | 'pst' | null;
   readonly limit: number;
   readonly after: ClientListCursor | null;
 }

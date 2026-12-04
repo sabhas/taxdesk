@@ -1,5 +1,10 @@
 /* eslint-disable @typescript-eslint/require-await, @typescript-eslint/prefer-optional-chain -- in-memory fakes implement async repository ports synchronously with explicit null checks */
 import {
+  createInMemorySalesTaxRepository,
+  createInMemorySalesTaxState,
+  type InMemorySalesTaxState,
+} from './in-memory-sales-tax.js';
+import {
   createInMemoryBookkeepingCategoryRepository,
   createInMemoryBookkeepingEntryRepository,
   createInMemoryBookkeepingReceiptRepository,
@@ -74,6 +79,7 @@ export interface InMemoryState
     InMemoryDocumentState,
     InMemoryBillingState,
     InMemoryBookkeepingState,
+    InMemorySalesTaxState,
     InMemoryImportState {
   firm: FirmRecord | null;
   firmLogo: FirmLogoImage | null;
@@ -123,6 +129,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     ...createInMemoryBillingState(),
     ...createInMemoryImportState(),
     ...createInMemoryBookkeepingState(),
+    ...createInMemorySalesTaxState(),
   };
 
   const roles: RoleRecord[] = ROLE_KEYS.map((key) => ({
@@ -158,6 +165,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     | 'bookkeepingReceipts'
     | 'bookkeepingSettings'
     | 'imports'
+    | 'salesTax'
   > = {
     firm: {
       get: async () => (state.firm === null ? null : { ...state.firm }),
@@ -728,6 +736,7 @@ export function createInMemoryRepositories(): InMemoryRepositories {
     bookkeepingReceipts: createInMemoryBookkeepingReceiptRepository(state),
     bookkeepingSettings: createInMemoryBookkeepingSettingsRepository(state),
     imports: createInMemoryImportRepository(state),
+    salesTax: createInMemorySalesTaxRepository(state),
   };
 
   const unitOfWork: UnitOfWork = {

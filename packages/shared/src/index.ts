@@ -208,3 +208,5 @@ export * from './billing.js';
 export * from './reports.js';
 export * from './imports.js';
 export * from './bookkeeping.js';
+export * from './tax-period.js';
+export * from './sales-tax.js';

@@ -1,3 +1,4 @@
+import type { SalesTaxJobRunRecord, SalesTaxSettingsRecord } from '../domain/sales-tax/types.js';
 import type {
   ActivationPurpose,
   ActivationTokenRecord,
@@ -291,6 +292,12 @@ export class DuplicateClientIdentifierError extends Error {
 export interface ClientRepository {
   /** Draws the next client-code number. Numbers are never reused. */
   nextClientNumber(): Promise<number>;
+  /**
+   * Clients registered for GST or PST, archived ones included, ordered by ID
+   * (Epic 10 monthly job). The job skips and reports archived clients, and
+   * compares each flag's date itself, in the firm timezone.
+   */
+  listSalesTaxRegistered(registration: 'gst' | 'pst'): Promise<ClientRecord[]>;
   create(client: ClientRecord, contacts: readonly ClientContactRecord[]): Promise<void>;
   findById(id: string): Promise<ClientRecord | null>;
   /** Exact client code (`CL-00001`), archived clients included. */
@@ -473,12 +480,28 @@ export interface CaseRepository {
    * so two concurrent creates cannot both pass the duplicate check.
    */
   lockClientForCaseCreation(clientId: string): Promise<void>;
-  /** Cases for the client/service/tax year that are not closed or archived. */
+  /**
+   * Cases for the client and service that are not closed or archived, for the
+   * same tax period when `taxPeriod` is set (a monthly service), otherwise for
+   * the same tax year.
+   */
   findActiveDuplicates(input: {
     readonly clientId: string;
     readonly serviceTypeId: string;
     readonly taxYear: number;
+    readonly taxPeriod: string | null;
   }): Promise<TaxCaseRecord[]>;
+  /**
+   * Every case of the client and service for a tax period, closed and archived
+   * ones included. The monthly job opens a case only when there is none.
+   */
+  findForPeriod(input: {
+    readonly clientId: string;
+    readonly serviceTypeId: string;
+    readonly taxPeriod: string;
+  }): Promise<TaxCaseRecord[]>;
+  /** Whether any case (archived included) uses the service. */
+  serviceHasCases(serviceTypeId: string): Promise<boolean>;
   create(
     record: TaxCaseRecord,
     initialStatus: CaseStatusHistoryRecord,
@@ -522,6 +545,17 @@ export interface CaseRepository {
   listStatusHistory(caseId: string): Promise<CaseStatusHistoryRecord[]>;
   list(filter: CaseListFilter): Promise<CaseListPage>;
   count(filter: CaseQueryFilter): Promise<number>;
+}
+
+/**
+ * Raised when the monthly job would open a second automatic case for the same
+ * client, service, and period (`tax_cases_automatic_period_key`).
+ */
+export class DuplicateAutomaticCaseError extends Error {
+  constructor() {
+    super('An automatic case already exists for this client, service, and period.');
+    this.name = 'DuplicateAutomaticCaseError';
+  }
 }
 
 /** The deployment's single storage connection (TD-402–TD-404). */
@@ -962,6 +996,25 @@ export interface LoginAttemptRepository {
   pruneBefore(before: string): Promise<number>;
 }
 
+/** Sales tax registration mapping and monthly job runs (Epic 10). */
+export interface SalesTaxRepository {
+  getSettings(): Promise<SalesTaxSettingsRecord>;
+  /** `null` (nothing written) when the expected version is stale. */
+  updateSettings(input: {
+    readonly gstServiceTypeId: string | null;
+    readonly pstServiceTypeId: string | null;
+    readonly updatedBy: string;
+    readonly expectedVersion: number;
+    readonly at: string;
+  }): Promise<SalesTaxSettingsRecord | null>;
+  /** Runs are written once, when they finish, and never change. */
+  insertRun(record: SalesTaxJobRunRecord): Promise<void>;
+  findRun(id: string): Promise<SalesTaxJobRunRecord | null>;
+  /** Newest first. */
+  listRuns(limit: number): Promise<SalesTaxJobRunRecord[]>;
+  lastSucceededAt(): Promise<string | null>;
+}
+
 export interface Repositories {
   readonly firm: FirmRepository;
   readonly users: UserRepository;
@@ -993,6 +1046,7 @@ export interface Repositories {
   readonly bookkeepingReceipts: BookkeepingReceiptRepository;
   readonly bookkeepingSettings: BookkeepingSettingsRepository;
   readonly imports: ImportRepository;
+  readonly salesTax: SalesTaxRepository;
 }
 
 /**

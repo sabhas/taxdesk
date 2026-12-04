@@ -4,6 +4,7 @@ import {
   WorkflowTransitionDefinitionSchema,
   type ChecklistItemState,
   type DuplicateCasePolicy,
+  type FilingFrequency,
   type WorkflowStatusKind,
   type WorkflowVersionState,
 } from '@taxdesk/shared';
@@ -23,6 +24,7 @@ import type {
 import {
   CategoryInUseError,
   DraftExistsError,
+  DuplicateAutomaticCaseError,
   DuplicateNameError,
   type CaseRepository,
   type ServiceCategoryRepository,
@@ -129,6 +131,11 @@ function mapServiceType(row: SqlRow): ServiceTypeRecord {
     duplicateCasePolicy: text(row, 'duplicate_case_policy') as DuplicateCasePolicy,
     categoryId: text(row, 'category_id'),
     workflowTemplateId: text(row, 'workflow_template_id'),
+    filingFrequency: text(row, 'filing_frequency') as FilingFrequency,
+    monthlyDueDay:
+      row['monthly_due_day'] === null || row['monthly_due_day'] === undefined
+        ? null
+        : integer(row, 'monthly_due_day'),
     createdBy: nullableText(row, 'created_by'),
     deletedAt: nullableIso(row['deleted_at']),
     createdAt: iso(row['created_at']),
@@ -147,9 +154,9 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
           executor.query(
             `INSERT INTO service_types (
                id, name, description, default_fee_minor, default_deadline_offset_days,
-               duplicate_case_policy, category_id, workflow_template_id, created_by, deleted_at,
-               created_at, updated_at, version
-             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NULL, $10, $10, 1)`,
+               duplicate_case_policy, category_id, workflow_template_id, filing_frequency,
+               monthly_due_day, created_by, deleted_at, created_at, updated_at, version
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, $12, $12, 1)`,
             [
               record.id,
               record.name,
@@ -159,6 +166,8 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
               record.duplicateCasePolicy,
               record.categoryId,
               record.workflowTemplateId,
+              record.filingFrequency,
+              record.monthlyDueDay,
               record.createdBy,
               record.createdAt,
             ],
@@ -186,8 +195,8 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
             `UPDATE service_types
              SET name = $3, description = $4, default_fee_minor = $5,
                  default_deadline_offset_days = $6, duplicate_case_policy = $7,
-                 category_id = $8, workflow_template_id = $9, updated_at = $10,
-                 version = version + 1
+                 category_id = $8, workflow_template_id = $9, filing_frequency = $11,
+                 monthly_due_day = $12, updated_at = $10, version = version + 1
              WHERE id = $1 AND version = $2
              RETURNING *`,
             [
@@ -201,6 +210,8 @@ export function createPostgresServiceTypeRepository(executor: SqlExecutor): Serv
               input.changes.categoryId,
               input.changes.workflowTemplateId,
               input.at,
+              input.changes.filingFrequency,
+              input.changes.monthlyDueDay,
             ],
           ),
         SERVICE_NAME,
@@ -523,6 +534,7 @@ export function createPostgresWorkflowTemplateRepository(
 /** Every case read joins the client's code and display name. */
 const CASE_SELECT = `
   SELECT c.*, to_char(c.due_date, 'YYYY-MM-DD') AS due_date_text,
+         to_char(c.tax_period, 'YYYY-MM') AS tax_period_text,
          cl.client_code AS client_code, cl.display_name AS client_display_name
   FROM tax_cases c
   JOIN clients cl ON cl.id = c.client_id`;
@@ -542,6 +554,8 @@ function mapCase(row: SqlRow): TaxCaseRecord {
     serviceName: text(row, 'service_name'),
     serviceFeeMinor: integer(row, 'service_fee_minor'),
     taxYear: integer(row, 'tax_year'),
+    taxPeriod: nullableText(row, 'tax_period_text'),
+    openedAutomatically: boolean(row, 'opened_automatically'),
     workflowVersionId: text(row, 'workflow_version_id'),
     workflowTemplateId: text(row, 'workflow_template_id'),
     workflowTemplateName: text(row, 'workflow_template_name'),
@@ -703,6 +717,9 @@ export function caseFilterSql(
   if (filter.taxYear !== null) {
     conditions.push(`c.tax_year = ${bind(filter.taxYear)}::int`);
   }
+  if (filter.taxPeriod != null) {
+    conditions.push(`c.tax_period = ${bind(`${filter.taxPeriod}-01`)}::date`);
+  }
   if (filter.clientId !== null) {
     conditions.push(`c.client_id = ${bind(filter.clientId)}::uuid`);
   }
@@ -745,12 +762,34 @@ export function createPostgresCaseRepository(executor: SqlExecutor): CaseReposit
     findActiveDuplicates: async (input) => {
       const rows = await executor.query(
         `${CASE_SELECT}
-         WHERE c.client_id = $1 AND c.service_type_id = $2 AND c.tax_year = $3
+         WHERE c.client_id = $1 AND c.service_type_id = $2
+           AND (CASE WHEN $4::date IS NULL THEN c.tax_year = $3::int ELSE c.tax_period = $4::date END)
            AND c.deleted_at IS NULL AND c.current_status_kind NOT IN ('completed', 'cancelled')
          ORDER BY c.due_date, c.id`,
-        [input.clientId, input.serviceTypeId, input.taxYear],
+        [
+          input.clientId,
+          input.serviceTypeId,
+          input.taxYear,
+          input.taxPeriod === null ? null : `${input.taxPeriod}-01`,
+        ],
       );
       return rows.map(mapCase);
+    },
+    findForPeriod: async (input) => {
+      const rows = await executor.query(
+        `${CASE_SELECT}
+         WHERE c.client_id = $1 AND c.service_type_id = $2 AND c.tax_period = $3::date
+         ORDER BY c.id`,
+        [input.clientId, input.serviceTypeId, `${input.taxPeriod}-01`],
+      );
+      return rows.map(mapCase);
+    },
+    serviceHasCases: async (serviceTypeId) => {
+      const rows = await executor.query(
+        'SELECT EXISTS (SELECT 1 FROM tax_cases WHERE service_type_id = $1) AS found',
+        [serviceTypeId],
+      );
+      return rows[0]?.['found'] === true;
     },
     create: async (record, initialStatus, items) => {
       // History first: the case points at it, and its own case FK is deferred.
@@ -771,41 +810,48 @@ export function createPostgresCaseRepository(executor: SqlExecutor): CaseReposit
           initialStatus.occurredAt,
         ],
       );
-      await executor.query(
-        `INSERT INTO tax_cases (
+      await guardUnique(
+        () =>
+          executor.query(
+            `INSERT INTO tax_cases (
            id, case_code, client_id, service_type_id, service_name, service_fee_minor, tax_year,
            workflow_version_id, workflow_template_id, workflow_template_name,
            workflow_version_number, workflow_snapshot, current_status_key, current_status_name,
            current_status_kind, current_status_history_id, due_date, primary_consultant_user_id,
-           reviewer_user_id, notes, created_by, deleted_at, created_at, updated_at, version
+           reviewer_user_id, notes, created_by, deleted_at, created_at, updated_at, version,
+           tax_period, opened_automatically
          ) VALUES (
            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12::jsonb, $13, $14, $15, $16,
-           $17::date, $18, $19, $20, $21, NULL, $22, $22, 1
+           $17::date, $18, $19, $20, $21, NULL, $22, $22, 1, $23::date, $24
          )`,
-        [
-          record.id,
-          record.caseCode,
-          record.clientId,
-          record.serviceTypeId,
-          record.serviceName,
-          record.serviceFeeMinor,
-          record.taxYear,
-          record.workflowVersionId,
-          record.workflowTemplateId,
-          record.workflowTemplateName,
-          record.workflowVersionNumber,
-          record.workflowSnapshot,
-          record.currentStatusKey,
-          record.currentStatusName,
-          record.currentStatusKind,
-          record.currentStatusHistoryId,
-          record.dueDate,
-          record.primaryConsultantUserId,
-          record.reviewerUserId,
-          record.notes,
-          record.createdBy,
-          record.createdAt,
-        ],
+            [
+              record.id,
+              record.caseCode,
+              record.clientId,
+              record.serviceTypeId,
+              record.serviceName,
+              record.serviceFeeMinor,
+              record.taxYear,
+              record.workflowVersionId,
+              record.workflowTemplateId,
+              record.workflowTemplateName,
+              record.workflowVersionNumber,
+              record.workflowSnapshot,
+              record.currentStatusKey,
+              record.currentStatusName,
+              record.currentStatusKind,
+              record.currentStatusHistoryId,
+              record.dueDate,
+              record.primaryConsultantUserId,
+              record.reviewerUserId,
+              record.notes,
+              record.createdBy,
+              record.createdAt,
+              record.taxPeriod === null ? null : `${record.taxPeriod}-01`,
+              record.openedAutomatically,
+            ],
+          ),
+        { tax_cases_automatic_period_key: () => new DuplicateAutomaticCaseError() },
       );
       for (const item of items) {
         await executor.query(

@@ -68,6 +68,10 @@
     {
       "name": "0017_basic_bookkeeping.sql",
       "checksum": "2df7d1afbc418683a0002ae3b0d105789f990c00515d5e6b8b011266b207a6b5"
+    },
+    {
+      "name": "0018_recurring_sales_tax_returns.sql",
+      "checksum": "28aa7aeba19fced4052e8f4e5ce1836ce992f0cfd25ae6be6fd0f9ce0e901bb1"
     }
   ]
 }

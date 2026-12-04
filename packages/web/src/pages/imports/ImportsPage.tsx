@@ -125,7 +125,7 @@ export function ImportsPage() {
 function NewImportCard({ templates }: { templates: readonly ImportTemplate[] }) {
   const id = useId();
   const navigate = useNavigate();
-  const [template, setTemplate] = useState<ImportTemplateId>(templates[0]?.id ?? 'clients.v1');
+  const [template, setTemplate] = useState<ImportTemplateId>(templates[0]?.id ?? 'clients.v2');
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [notice, setNotice] = useState<ErrorNotice | null>(null);

@@ -231,6 +231,8 @@ export interface CaseFilters {
   readonly assignee?: string;
   readonly reviewer?: string;
   readonly taxYear?: string;
+  /** A tax period, `YYYY-MM`: monthly cases for that month (Epic 10). */
+  readonly period?: string;
   readonly client?: string;
   /** A group head's client ID: cases of the whole group (TD-207). */
   readonly group?: string;

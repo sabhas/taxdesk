@@ -13,6 +13,10 @@ import {
   calculateInvoiceTotals,
   importReasonMessage,
   importTemplate,
+  importTemplateForKind,
+  TaxPeriodSchema,
+  periodDueDate,
+  taxYearForPeriod,
   normalizeClientName,
   normalizeCnic,
   normalizeEmail,
@@ -119,7 +123,7 @@ class RowErrors {
 }
 
 function cellReader(kind: ImportKind, cells: readonly string[]): (name: string) => string {
-  const columns = importTemplate(`${kind}.v1`).columns.map((c) => c.name);
+  const columns = importTemplateForKind(kind).columns.map((c) => c.name);
   return (name) => cells[columns.indexOf(name)] ?? '';
 }
 
@@ -218,12 +222,18 @@ export interface ClientRowInput {
   } | null;
   readonly managerUsername: string | null;
   readonly notes: string;
+  /** Sales tax registration (template version 2); empty cells mean no. */
+  readonly registeredForGst: boolean;
+  readonly registeredForPst: boolean;
 }
 
 export interface CaseRowInput {
   readonly client: Reference;
   readonly service: string;
-  readonly taxYear: number;
+  /** `null` when only `tax_period` is given; checked against the service when resolved. */
+  readonly taxYear: number | null;
+  /** `YYYY-MM`, for a monthly service (template version 2). */
+  readonly taxPeriod: string | null;
   readonly dueDate: string | null;
   readonly statusKey: string | null;
   readonly primaryUsername: string | null;
@@ -325,6 +335,8 @@ function validateClient(errors: RowErrors, cell: (name: string) => string): Clie
     'assigned_manager_username',
   );
   const notes = text(errors, cell('notes'), 'notes', { max: CLIENT_LIMITS.notesMax }) ?? '';
+  const registeredForGst = yesNo(errors, cell('registered_for_gst'), 'registered_for_gst');
+  const registeredForPst = yesNo(errors, cell('registered_for_pst'), 'registered_for_pst');
   if (!errors.empty || type === null || legalName === null) {
     return null;
   }
@@ -337,7 +349,18 @@ function validateClient(errors: RowErrors, cell: (name: string) => string): Clie
     contact: contactName === null ? null : { name: contactName, relationship, email, phone },
     managerUsername,
     notes,
+    registeredForGst,
+    registeredForPst,
   };
+}
+
+/** `yes` or `no`, case-insensitive; an empty cell means no. */
+function yesNo(errors: RowErrors, value: string, column: string): boolean {
+  const normalized = value.toLowerCase();
+  if (normalized === 'yes') return true;
+  if (normalized === '' || normalized === 'no') return false;
+  errors.add(column, 'INVALID_CHOICE');
+  return false;
 }
 
 function validateCase(errors: RowErrors, cell: (name: string) => string): CaseRowInput | null {
@@ -345,8 +368,15 @@ function validateCase(errors: RowErrors, cell: (name: string) => string): CaseRo
   const service = text(errors, cell('service'), 'service', { required: true, max: 120 });
   const yearText = cell('tax_year');
   let taxYear: number | null = null;
+  const periodText = cell('tax_period');
+  let taxPeriod: string | null = null;
+  if (periodText.length > 0) {
+    if (TaxPeriodSchema.safeParse(periodText).success) taxPeriod = periodText;
+    else errors.add('tax_period', 'INVALID_FORMAT');
+  }
   if (yearText.length === 0) {
-    errors.add('tax_year', 'REQUIRED');
+    // A monthly row may leave the year empty; it comes from the period.
+    if (periodText.length === 0) errors.add('tax_year', 'REQUIRED');
   } else if (!/^\d{4}$/u.test(yearText)) {
     errors.add('tax_year', 'INVALID_FORMAT');
   } else {
@@ -375,10 +405,25 @@ function validateCase(errors: RowErrors, cell: (name: string) => string): CaseRo
     errors.add('reviewer_username', 'SAME_REVIEWER');
   }
   const notes = text(errors, cell('notes'), 'notes', { max: CASE_LIMITS.notesMax }) ?? '';
-  if (!errors.empty || client === null || service === null || taxYear === null) {
+  if (
+    !errors.empty ||
+    client === null ||
+    service === null ||
+    (taxYear === null && taxPeriod === null)
+  ) {
     return null;
   }
-  return { client, service, taxYear, dueDate, statusKey, primaryUsername, reviewerUsername, notes };
+  return {
+    client,
+    service,
+    taxYear,
+    taxPeriod,
+    dueDate,
+    statusKey,
+    primaryUsername,
+    reviewerUsername,
+    notes,
+  };
 }
 
 function validateBalance(
@@ -541,6 +586,7 @@ export type Execution =
       readonly initial: WorkflowStatusDefinition;
       readonly status: WorkflowStatusDefinition;
       readonly taxYear: number;
+      readonly taxPeriod: string | null;
       readonly dueDate: string;
       readonly primaryUserId: string | null;
       readonly reviewerUserId: string | null;
@@ -720,6 +766,12 @@ async function resolveClient(
     if (existing.displayName !== input.displayName) changedFields.push('displayName');
     if (existing.notes !== input.notes) changedFields.push('notes');
     if (existing.assignedManagerUserId !== managerUserId) changedFields.push('assignedManager');
+    if ((existing.salesTax.gstSince !== null) !== input.registeredForGst) {
+      changedFields.push('registeredForGst');
+    }
+    if ((existing.salesTax.pstSince !== null) !== input.registeredForPst) {
+      changedFields.push('registeredForPst');
+    }
     if (changedFields.length === 0) {
       return skipRow(row, 'ALREADY_IMPORTED', clientRef(existing));
     }
@@ -793,6 +845,21 @@ async function resolveCase(
   if (client.deletedAt !== null) return errorRow(row, 'client_ref', 'CLIENT_ARCHIVED');
   const service = await context.service(input.service);
   if (service === null) return errorRow(row, 'service', 'SERVICE_NOT_FOUND');
+  // The service decides whether the row needs a month (Epic 10).
+  let taxYear: number;
+  let taxPeriod: string | null = null;
+  if (service.filingFrequency === 'monthly') {
+    if (input.taxPeriod === null) return errorRow(row, 'tax_period', 'PERIOD_REQUIRED');
+    taxPeriod = input.taxPeriod;
+    taxYear = taxYearForPeriod(taxPeriod);
+    if (input.taxYear !== null && input.taxYear !== taxYear) {
+      return errorRow(row, 'tax_year', 'PERIOD_YEAR_MISMATCH');
+    }
+  } else {
+    if (input.taxPeriod !== null) return errorRow(row, 'tax_period', 'PERIOD_NOT_ALLOWED');
+    if (input.taxYear === null) return errorRow(row, 'tax_year', 'REQUIRED');
+    taxYear = input.taxYear;
+  }
   // Every service owns a workflow with a published version (TD-311).
   const workflow = await context.workflow(service.workflowTemplateId);
   const statuses = workflow?.version.definition.statuses ?? [];
@@ -821,7 +888,8 @@ async function resolveCase(
   const duplicates = await context.repositories.cases.findActiveDuplicates({
     clientId: client.id,
     serviceTypeId: service.id,
-    taxYear: input.taxYear,
+    taxYear,
+    taxPeriod,
   });
   const first = duplicates[0];
   if (first !== undefined) {
@@ -831,9 +899,9 @@ async function resolveCase(
       code: first.caseCode,
     });
   }
-  const key = `${client.id}|${service.id}|${String(input.taxYear)}`;
+  const key = `${client.id}|${service.id}|${taxPeriod ?? String(taxYear)}`;
   if (context.plannedCases.has(key)) {
-    return errorRow(row, 'tax_year', 'DUPLICATE_IN_FILE');
+    return errorRow(row, taxPeriod === null ? 'tax_year' : 'tax_period', 'DUPLICATE_IN_FILE');
   }
   context.plannedCases.add(key);
   return {
@@ -846,8 +914,13 @@ async function resolveCase(
       version: workflow.version,
       initial,
       status,
-      taxYear: input.taxYear,
-      dueDate: input.dueDate ?? addDaysToDate(context.today, service.defaultDeadlineOffsetDays),
+      taxYear,
+      taxPeriod,
+      dueDate:
+        input.dueDate ??
+        (taxPeriod !== null && service.monthlyDueDay !== null
+          ? periodDueDate(taxPeriod, service.monthlyDueDay)
+          : addDaysToDate(context.today, service.defaultDeadlineOffsetDays)),
       primaryUserId,
       reviewerUserId,
       notes: input.notes,

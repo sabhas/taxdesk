@@ -48,7 +48,7 @@ const migrationsDirectory = fileURLToPath(
 );
 
 function csv(
-  template: 'clients.v1' | 'cases.v1' | 'opening_balances.v1',
+  template: 'clients.v2' | 'cases.v2' | 'opening_balances.v1',
   rows: string[][],
 ): string {
   const header = importTemplate(template).columns.map((column) => column.name);
@@ -64,6 +64,8 @@ function clientRow(ref: string, name: string, cnic: number): string[] {
     name,
     '',
     `00000-${String(cnic).padStart(7, '0')}-1`,
+    '',
+    '',
     '',
     '',
     '',
@@ -193,7 +195,7 @@ describeWithDatabase('data import against PostgreSQL', () => {
   it('commits clients in bounded transactions and resumes after a failed chunk', async () => {
     const total = IMPORT_LIMITS.commitChunkRows * 2 + 7;
     const content = csv(
-      'clients.v1',
+      'clients.v2',
       Array.from({ length: total }, (_, i) =>
         clientRow(`PG-C-${String(i)}`, `Pg Person ${String(i)}`, i + 1),
       ),
@@ -201,7 +203,7 @@ describeWithDatabase('data import against PostgreSQL', () => {
     tick();
     const batch = await service().dryRun({
       actor: owner,
-      request: { template: 'clients.v1', fileName: 'clients.csv', content },
+      request: { template: 'clients.v2', fileName: 'clients.csv', content },
       requestId: 'imp-db-dry',
     });
     expect(batch.plan.create).toBe(total);
@@ -280,7 +282,7 @@ describeWithDatabase('data import against PostgreSQL', () => {
 
   it('serializes concurrent commits of one batch so each row is written once', async () => {
     const content = csv(
-      'clients.v1',
+      'clients.v2',
       Array.from({ length: 40 }, (_, i) =>
         clientRow(`PG-R-${String(i)}`, `Race Person ${String(i)}`, 5_000 + i),
       ),
@@ -288,7 +290,7 @@ describeWithDatabase('data import against PostgreSQL', () => {
     tick();
     const batch = await service().dryRun({
       actor: owner,
-      request: { template: 'clients.v1', fileName: 'race.csv', content },
+      request: { template: 'clients.v2', fileName: 'race.csv', content },
       requestId: 'imp-db-race-dry',
     });
     const key = idempotencyKey();
@@ -316,13 +318,24 @@ describeWithDatabase('data import against PostgreSQL', () => {
   }, 60_000);
 
   it('imports cases and opening balances that reference imported clients', async () => {
-    const cases = csv('cases.v1', [
-      ['PG-T-1', 'PG-C-1', 'Income tax return', '2026', '2026-09-30', 'in_preparation', '', '', ''],
+    const cases = csv('cases.v2', [
+      [
+        'PG-T-1',
+        'PG-C-1',
+        'Income tax return',
+        '2026',
+        '',
+        '2026-09-30',
+        'in_preparation',
+        '',
+        '',
+        '',
+      ],
     ]);
     tick();
     const caseBatch = await service().dryRun({
       actor: owner,
-      request: { template: 'cases.v1', fileName: 'cases.csv', content: cases },
+      request: { template: 'cases.v2', fileName: 'cases.csv', content: cases },
       requestId: 'imp-db-cases',
     });
     expect(caseBatch.plan.create).toBe(1);

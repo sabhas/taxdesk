@@ -86,6 +86,9 @@ interface ClientDraft {
   parentClientId: string;
   /** An AOP's members (TD-208); edited on the AOP's edit form only. */
   members: MemberDraft[];
+  /** Sales tax registration (Epic 10). */
+  registeredForGst: boolean;
+  registeredForPst: boolean;
 }
 
 type FieldErrors = Readonly<Record<string, string>>;
@@ -116,6 +119,8 @@ function emptyDraft(): ClientDraft {
     assignedManagerUserId: '',
     parentClientId: '',
     members: [],
+    registeredForGst: false,
+    registeredForPst: false,
   };
 }
 
@@ -144,6 +149,8 @@ function draftFromClient(client: Client): ClientDraft {
       state: member.state,
       share: memberShareText(member.shareBasisPoints),
     })),
+    registeredForGst: client.registeredForGst,
+    registeredForPst: client.registeredForPst,
   };
 }
 
@@ -181,6 +188,8 @@ function requestBody(
     notes: draft.notes,
     assignedManagerUserId:
       draft.assignedManagerUserId.length === 0 ? null : draft.assignedManagerUserId,
+    registeredForGst: draft.registeredForGst,
+    registeredForPst: draft.registeredForPst,
   };
   if (optional(draft.displayName) !== undefined) body['displayName'] = optional(draft.displayName);
   // The parent link is sent only when it changes, so saving other fields never
@@ -220,6 +229,11 @@ function requestBody(
     body['ntn'] = draft.ntn;
   }
   return body;
+}
+
+function registrationSummary(gst: boolean, pst: boolean): string {
+  const parts = [gst ? 'GST' : null, pst ? 'PST' : null].filter((part) => part !== null);
+  return parts.length === 0 ? 'Not registered' : parts.join(', ');
 }
 
 function issuesToErrors(issues: readonly { path: readonly PropertyKey[]; message: string }[]) {
@@ -335,6 +349,11 @@ function comparisonRows(
       latest: latest.contacts.map(contactSummary).join('; ') || 'None',
     },
     { label: 'Notes', mine: draft.notes || 'None', latest: latest.notes || 'None' },
+    {
+      label: 'Sales tax registration',
+      mine: registrationSummary(draft.registeredForGst, draft.registeredForPst),
+      latest: registrationSummary(latest.registeredForGst, latest.registeredForPst),
+    },
     {
       label: 'Assigned manager',
       mine: managerName(draft.assignedManagerUserId),
@@ -961,6 +980,50 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
                 }}
               />
             </FieldGroup>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardContent>
+            <FieldSet>
+              <FieldLegend>Sales tax registration</FieldLegend>
+              <FieldDescription>
+                A registered client gets a return case opened automatically on the 1st of each
+                month, for the month before. The first case is for the month you tick the box.
+              </FieldDescription>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-primary"
+                  checked={draft.registeredForGst}
+                  onChange={(event) => {
+                    change({ registeredForGst: event.target.checked });
+                  }}
+                />
+                <span>
+                  Registered for GST
+                  <span className="block text-muted-foreground">
+                    Sales Tax: opens a Sales Tax - STR Original case each month.
+                  </span>
+                </span>
+              </label>
+              <label className="flex items-start gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  className="mt-0.5 size-4 accent-primary"
+                  checked={draft.registeredForPst}
+                  onChange={(event) => {
+                    change({ registeredForPst: event.target.checked });
+                  }}
+                />
+                <span>
+                  Registered for PST
+                  <span className="block text-muted-foreground">
+                    Sales Tax on Services: opens a Sales Tax on Services - PSTR case each month.
+                  </span>
+                </span>
+              </label>
+            </FieldSet>
           </CardContent>
         </Card>
 

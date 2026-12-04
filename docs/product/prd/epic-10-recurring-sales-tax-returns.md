@@ -71,41 +71,41 @@ unscheduled. TD-1001 comes first; TD-1010 comes last.
 **User story:** As the firm, I want one data foundation for monthly periods and
 sales tax registration so that every later story shares one set of rules.
 
-- [ ] Add Zod contracts and DTOs in `packages/shared` for filing frequency, monthly
+- [x] Add Zod contracts and DTOs in `packages/shared` for filing frequency, monthly
       due day, tax period (`YYYY-MM` on the wire), client GST/PST flags, the
       registration-to-service mapping, and monthly job runs.
-- [ ] Add a pure, shared helper that derives the tax year from a period (July–June),
+- [x] Add a pure, shared helper that derives the tax year from a period (July–June),
       the period covered by an opening date, and the due date from a period and due
       day (1–28, so it exists in every month). Unit tests
       cover every month boundary and the June/July rollover.
-- [ ] Migration `0018` adds `service_types.filing_frequency` (default `annual`) and
+- [x] Migration `0018` adds `service_types.filing_frequency` (default `annual`) and
       `service_types.monthly_due_day` (1–28, required when monthly), and
       `tax_cases.tax_period` (a date on the first of a month), with a trigger
       that requires the period exactly when the case's service is monthly and keeps
       `tax_year` consistent with it.
-- [ ] Migration `0018` adds a partial unique index on
+- [x] Migration `0018` adds a partial unique index on
       `(client_id, service_type_id, tax_period)` for active cases of services whose
       duplicate policy is `block`, so a race cannot open a blocked duplicate.
-- [ ] Migration `0018` sets STR Original, STR Revised, and PSTR (seeded IDs from
+- [x] Migration `0018` sets STR Original, STR Revised, and PSTR (seeded IDs from
       `0016`) to `monthly` with due day 18. STR Original and PSTR become `block`;
       STR Revised stays `warn`.
-- [ ] Migration `0018` adds `clients.registered_for_gst` and
+- [x] Migration `0018` adds `clients.registered_for_gst` and
       `clients.registered_for_pst` (default false) with the date each was last
       turned on, the mapping settings, and an append-only job-run table. The
       manifest records its checksum.
-- [ ] Migration tests run against a clean database.
+- [x] Migration tests run against a clean database.
 
 ### TD-1002 — Service filing frequency and due day — 3 points
 
 **User story:** As an administrator, I want to mark a service as monthly and set its
 due day so that monthly returns get the right periods and deadlines.
 
-- [ ] The service form shows filing frequency and, for monthly services, the
+- [x] The service form shows filing frequency and, for monthly services, the
       monthly due day. Saving needs `services.manage` and `If-Match`, and is
       audited.
-- [ ] Changing the frequency is refused while the service has active cases, with a
+- [x] Changing the frequency is refused while the service has active cases, with a
       Problem Details error that says why.
-- [ ] A changed due day applies only to cases opened afterwards. Existing cases keep
+- [x] A changed due day applies only to cases opened afterwards. Existing cases keep
       their due date.
 
 ### TD-1003 — Periods on manual case opening and the cases page — 5 points
@@ -113,26 +113,26 @@ due day so that monthly returns get the right periods and deadlines.
 **User story:** As staff, I want to choose the month when I open a monthly case and
 see it on the cases page so that each return is tracked by its period.
 
-- [ ] Opening a case for a monthly service requires a month. The tax year is shown,
+- [x] Opening a case for a monthly service requires a month. The tax year is shown,
       derived, and not editable. Annual services work as before.
-- [ ] The duplicate check uses client, service, and period for monthly services, and
+- [x] The duplicate check uses client, service, and period for monthly services, and
       client, service, and tax year for annual ones. A blocked duplicate returns a
       Problem Details error that names the existing case.
-- [ ] The cases list shows a Period column ("Nov 2026") and has a period filter
+- [x] The cases list shows a Period column ("Nov 2026") and has a period filter
       next to the tax-year filter. Case detail shows the period.
-- [ ] Automatically opened cases show an "Opened automatically" marker.
-- [ ] Loading, empty, error, and conflict states, with axe tests.
+- [x] Automatically opened cases show an "Opened automatically" marker.
+- [x] Loading, empty, error, and conflict states, with axe tests.
 
 ### TD-1004 — Client sales tax registration — 3 points
 
 **User story:** As staff, I want to record whether a client is registered for GST
 and PST so that their monthly returns are opened for me.
 
-- [ ] The client create and edit form has a "Sales tax registration" section with
+- [x] The client create and edit form has a "Sales tax registration" section with
       "Registered for GST" and "Registered for PST" checkboxes. Editing needs
       `clients.manage` and `If-Match`, and is audited with old and new values.
-- [ ] Client detail shows "GST" and "PST" badges. The client list filters by each.
-- [ ] Turning a flag on records the date. Turning it off stops future automatic
+- [x] Client detail shows "GST" and "PST" badges. The client list filters by each.
+- [x] Turning a flag on records the date. Turning it off stops future automatic
       cases and leaves existing cases unchanged.
 
 ### TD-1005 — Registration-to-service mapping — 2 points
@@ -140,11 +140,11 @@ and PST so that their monthly returns are opened for me.
 **User story:** As an administrator, I want to choose which service each
 registration opens so that renaming a service does not break the monthly job.
 
-- [ ] Firm settings show the service that GST and PST each open, seeded with STR
+- [x] Firm settings show the service that GST and PST each open, seeded with STR
       Original and PSTR. Only active monthly services can be chosen.
-- [ ] Changing the mapping needs `firm.settings.manage` (administrator) and
+- [x] Changing the mapping needs `firm.settings.manage` (administrator) and
       `If-Match`, is audited, and applies only from the next run.
-- [ ] If a mapped service is later archived, settings show a warning and the job
+- [x] If a mapped service is later archived, settings show a warning and the job
       skips that registration (TD-1006).
 
 ### TD-1006 — Monthly case job — 5 points
@@ -152,35 +152,35 @@ registration opens so that renaming a service does not break the monthly job.
 **User story:** As the firm, I want monthly return cases opened automatically so
 that no registered client's return is missed.
 
-- [ ] A Cloudflare cron trigger calls the Worker's scheduled handler daily, shortly
+- [x] A Cloudflare cron trigger calls the Worker's scheduled handler daily, shortly
       after midnight `Asia/Karachi`. The handler and the "run now" action (TD-1007)
       share one domain service.
-- [ ] For the current period (the previous month), the job opens one case per
+- [x] For the current period (the previous month), the job opens one case per
       active client, per flag that is on, for the mapped service. It covers only
       clients whose flag was turned on before the period's opening date (the 1st of
       the month after the period).
-- [ ] It skips a client when an active case for that client, service, and period
+- [x] It skips a client when an active case for that client, service, and period
       already exists, however it was opened. Re-running it never creates a
       duplicate, including under concurrent runs.
-- [ ] Each case uses the service's latest published workflow, default fee snapshot,
+- [x] Each case uses the service's latest published workflow, default fee snapshot,
       and the period's due date. Its primary consultant is the client's assigned
       manager if there is one. It has no reviewer, and no invoice is raised.
-- [ ] Each case gets an initial status history entry and a `case.opened` audit event
+- [x] Each case gets an initial status history entry and a `case.opened` audit event
       with no user actor and metadata marking the system job and its run ID.
-- [ ] Archived clients and archived mapped services are skipped, and each skip is
+- [x] Archived clients and archived mapped services are skipped, and each skip is
       counted with a reason. One client's failure does not stop the rest.
-- [ ] Logs contain counts and IDs only, never client names or identifiers.
+- [x] Logs contain counts and IDs only, never client names or identifiers.
 
 ### TD-1007 — Job runs, run now, and health — 3 points
 
 **User story:** As an administrator, I want to see whether the monthly job ran and
 to run it myself so that I can recover from an outage.
 
-- [ ] Each run records start, end, trigger (`schedule` or `manual`), period, and
+- [x] Each run records start, end, trigger (`schedule` or `manual`), period, and
       created, skipped, and failed counts with reasons.
-- [ ] The operations screen shows the latest runs. It warns when no run has
+- [x] The operations screen shows the latest runs. It warns when no run has
       succeeded in the last 48 hours.
-- [ ] A "Run now" action needs `firm.settings.manage`, a request ID, and an
+- [x] A "Run now" action needs `firm.settings.manage`, a request ID, and an
       `Idempotency-Key`, and is audited. It uses the same code path and the same
       duplicate protection as the schedule.
 
@@ -189,11 +189,11 @@ to run it myself so that I can recover from an outage.
 **User story:** As an administrator, I want imports to carry registration flags and
 periods so that migrated data starts the monthly job correctly.
 
-- [ ] The client import template gains optional `registered_for_gst` and
+- [x] The client import template gains optional `registered_for_gst` and
       `registered_for_pst` columns.
-- [ ] The case import template gains a `tax_period` column (`YYYY-MM`), required for
+- [x] The case import template gains a `tax_period` column (`YYYY-MM`), required for
       monthly services and refused for annual ones. The tax year is derived from it.
-- [ ] Template versions are bumped. Dry run reports period and flag errors per row,
+- [x] Template versions are bumped. Dry run reports period and flag errors per row,
       and commit stays idempotent.
 
 ### TD-1009 — Period on invoice lines — 1 point
@@ -201,22 +201,22 @@ periods so that migrated data starts the monthly job correctly.
 **User story:** As billing staff, I want the default invoice line for a monthly case
 to show its period so that the client sees which return they pay for.
 
-- [ ] The default line for a monthly case reads "<service name> — Nov 2026". Annual
+- [x] The default line for a monthly case reads "<service name> — Nov 2026". Annual
       cases keep the tax-year wording.
-- [ ] Finalized invoices are unchanged.
+- [x] Finalized invoices are unchanged.
 
 ### TD-1010 — Help, training, and UAT — 2 points
 
 **User story:** As staff, I want the guide to match the screens so that I can learn
 the monthly workflow without asking.
 
-- [ ] Update the training guide for client registration flags, monthly services,
+- [x] Update the training guide for client registration flags, monthly services,
       periods, the cases page, firm settings, the job and "Run now", and import
       templates.
-- [ ] Update help topics in `packages/web/src/help.ts` and UAT scenarios in
+- [x] Update help topics in `packages/web/src/help.ts` and UAT scenarios in
       `assets/uat-data.js`. Rebuild the search index with
       `node docs/training/tools/build-search-index.mjs`.
-- [ ] Update the operations runbook with how to check runs and recover after an
+- [x] Update the operations runbook with how to check runs and recover after an
       outage.
 
 ## Analytics and audit events
@@ -239,6 +239,35 @@ the monthly workflow without asking.
 | API | Worker `scheduled` handler and `[triggers] crons` in `wrangler.toml`; `/api/v1` routes for mapping, job runs, and run now, with Problem Details, cursor pagination, `If-Match`, and idempotency |
 | Web | Client form and list, service form, case open/list/detail, firm settings, operations screen |
 | Tests | Period helper units; route, role-matrix, and web/axe suites; PostgreSQL suites for the period trigger, unique index, and concurrent job runs; import dry run and commit |
+
+### As delivered (2026-12-04)
+
+- **Duplicate guard in the database.** The partial unique index
+  `tax_cases_automatic_period_key` covers cases the job opens
+  (`opened_automatically`), which makes repeated and concurrent runs safe. The
+  `block` policy for manual opening is enforced by the case service under the
+  existing per-client lock, as for annual services.
+- **The job skips any existing case for the period**, including a closed or
+  archived one, so it never reopens a return staff closed or archived on purpose.
+- **Frequency lock.** The frequency is refused once the service has any case, not
+  only an active one (`SERVICE_FREQUENCY_LOCKED`, with a database trigger behind it).
+- **Mapping storage.** The registration-to-service mapping lives in its own
+  singleton table, `sales_tax_settings`, with its own `If-Match` version, not in
+  firm settings.
+- **Run history and health** are shown on the Firm settings page (the "Monthly
+  sales tax returns" card), which is where administrators manage the mapping. The
+  card lists the latest 10 runs; the list is bounded, so it has no cursor.
+- **Audit names.** Automatic cases write `case.created` (the existing case audit
+  action) with `source: "monthly_job"` and `runId`. Mapping changes write
+  `sales_tax.mapping_updated`. Runs write `sales_tax_job.run_requested` (Run now),
+  `.run_completed`, and `.run_failed`. There is no `run_started` event: a run is
+  recorded once, when it finishes. Service changes use `service_type.updated`.
+- **Skips.** "Case already exists" is counted but not listed per client, because it
+  is the normal outcome on every day after the 1st. Archived clients, unset or
+  archived services, and failures are listed with a reason.
+- **Import templates.** `clients.v2` and `cases.v2` replace `clients.v1` and
+  `cases.v1` in the contracts and the published CSV files. The database still
+  accepts the v1 IDs on stored batches. No environment has imported data yet.
 
 ## Exit criteria
 

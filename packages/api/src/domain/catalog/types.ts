@@ -1,5 +1,6 @@
 import type {
   DuplicateCasePolicy,
+  FilingFrequency,
   WorkflowDefinition,
   WorkflowVersionState,
 } from '@taxdesk/shared';
@@ -13,6 +14,10 @@ export interface ServiceTypeRecord {
   readonly duplicateCasePolicy: DuplicateCasePolicy;
   readonly categoryId: string;
   readonly workflowTemplateId: string;
+  /** `monthly` services' cases carry a tax period (Epic 10). */
+  readonly filingFrequency: FilingFrequency;
+  /** Due day of the month after the period; set exactly for monthly services. */
+  readonly monthlyDueDay: number | null;
   readonly createdBy: string | null;
   /** Archive timestamp; `null` while the service is active. */
   readonly deletedAt: string | null;
@@ -29,6 +34,8 @@ export interface ServiceTypeChanges {
   readonly duplicateCasePolicy: DuplicateCasePolicy;
   readonly categoryId: string;
   readonly workflowTemplateId: string;
+  readonly filingFrequency: FilingFrequency;
+  readonly monthlyDueDay: number | null;
 }
 
 export interface ServiceCategoryRecord {

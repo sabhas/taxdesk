@@ -16,6 +16,7 @@ import {
 import {
   CategoryInUseError,
   DraftExistsError,
+  DuplicateAutomaticCaseError,
   DuplicateNameError,
   type CaseRepository,
   type ServiceCategoryRepository,
@@ -394,16 +395,42 @@ export function createInMemoryCaseRepository(
           (record) =>
             record.clientId === input.clientId &&
             record.serviceTypeId === input.serviceTypeId &&
-            record.taxYear === input.taxYear &&
+            (input.taxPeriod === null
+              ? record.taxYear === input.taxYear
+              : record.taxPeriod === input.taxPeriod) &&
             record.deletedAt === null &&
             record.currentStatusKind !== 'completed' &&
             record.currentStatusKind !== 'cancelled',
         )
         .sort(compareCaseOrder)
         .map(withClient),
+    findForPeriod: async (input) =>
+      [...state.cases.values()]
+        .filter(
+          (record) =>
+            record.clientId === input.clientId &&
+            record.serviceTypeId === input.serviceTypeId &&
+            record.taxPeriod === input.taxPeriod,
+        )
+        .map(withClient),
+    serviceHasCases: async (serviceTypeId) =>
+      [...state.cases.values()].some((record) => record.serviceTypeId === serviceTypeId),
     create: async (record, initialStatus, items) => {
       if (state.cases.has(record.id)) {
         throw new Error('The case already exists.');
+      }
+      // Mirrors `tax_cases_automatic_period_key`.
+      if (
+        record.openedAutomatically &&
+        [...state.cases.values()].some(
+          (existing) =>
+            existing.openedAutomatically &&
+            existing.clientId === record.clientId &&
+            existing.serviceTypeId === record.serviceTypeId &&
+            existing.taxPeriod === record.taxPeriod,
+        )
+      ) {
+        throw new DuplicateAutomaticCaseError();
       }
       state.caseStatusHistory.push({ ...initialStatus });
       state.cases.set(record.id, {

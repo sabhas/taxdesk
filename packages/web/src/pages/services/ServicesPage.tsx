@@ -3,11 +3,13 @@ import { Archive, ArchiveRestore, LoaderCircle, Pencil, Plus } from 'lucide-reac
 import {
   DUPLICATE_CASE_POLICIES,
   FIRM_CURRENCY,
+  MONTHLY_DUE_DAY_LIMITS,
   ServiceTypeCreateRequestSchema,
   formatMinorAmount,
   parseMajorAmount,
   type DuplicateCasePolicy,
   type FieldError as ApiFieldError,
+  type FilingFrequency,
   type ServiceCategory,
   type ServiceType,
   type WorkflowTemplateSummary,
@@ -68,6 +70,8 @@ interface FormState {
   policy: DuplicateCasePolicy;
   categoryId: string;
   templateId: string;
+  frequency: FilingFrequency;
+  dueDay: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -78,6 +82,8 @@ const EMPTY_FORM: FormState = {
   policy: 'warn',
   categoryId: '',
   templateId: '',
+  frequency: 'annual',
+  dueDay: String(MONTHLY_DUE_DAY_LIMITS.default),
 };
 
 function formFrom(service: ServiceType): FormState {
@@ -89,6 +95,8 @@ function formFrom(service: ServiceType): FormState {
     policy: service.duplicateCasePolicy,
     categoryId: service.category.id,
     templateId: service.workflowTemplate.id,
+    frequency: service.filingFrequency,
+    dueDay: String(service.monthlyDueDay ?? MONTHLY_DUE_DAY_LIMITS.default),
   };
 }
 
@@ -102,6 +110,8 @@ const FIELD_FOR: Readonly<Record<string, keyof FormState>> = {
   duplicateCasePolicy: 'policy',
   categoryId: 'categoryId',
   workflowTemplateId: 'templateId',
+  filingFrequency: 'frequency',
+  monthlyDueDay: 'dueDay',
 };
 
 function mapErrors(errors: readonly ApiFieldError[]): Errors {
@@ -142,7 +152,11 @@ function ServiceForm({
     event.preventDefault();
     const fee = parseMajorAmount(form.fee);
     const offset = /^\d+$/u.test(form.offset.trim()) ? Number(form.offset) : Number.NaN;
+    const dueDay = /^\d+$/u.test(form.dueDay.trim()) ? Number(form.dueDay) : Number.NaN;
     const local: Errors = {};
+    if (form.frequency === 'monthly' && Number.isNaN(dueDay)) {
+      local.dueDay = 'Enter a day of the month from 1 to 28.';
+    }
     if (fee === null) local.fee = 'Enter an amount such as 15000 or 15000.50.';
     if (Number.isNaN(offset)) local.offset = 'Enter a whole number of days.';
     const parsed = ServiceTypeCreateRequestSchema.safeParse({
@@ -153,6 +167,8 @@ function ServiceForm({
       duplicateCasePolicy: form.policy,
       categoryId: form.categoryId,
       workflowTemplateId: form.templateId,
+      filingFrequency: form.frequency,
+      monthlyDueDay: form.frequency === 'monthly' ? (Number.isNaN(dueDay) ? 18 : dueDay) : null,
     });
     if (!parsed.success) {
       Object.assign(
@@ -293,6 +309,47 @@ function ServiceForm({
             <FieldError id={`${id}-offset-error`}>{errors.offset}</FieldError>
           </Field>
         </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field data-invalid={errors.frequency !== undefined}>
+            <FieldLabel htmlFor={`${id}-frequency`}>Filing frequency</FieldLabel>
+            <NativeSelect
+              id={`${id}-frequency`}
+              className="w-full"
+              value={form.frequency}
+              aria-invalid={errors.frequency !== undefined}
+              aria-describedby={describedBy('frequency', `${id}-frequency-help`)}
+              onChange={(event) => {
+                set('frequency', event.target.value as FilingFrequency);
+              }}
+            >
+              <NativeSelectOption value="annual">Annual (tax year)</NativeSelectOption>
+              <NativeSelectOption value="monthly">Monthly (tax period)</NativeSelectOption>
+            </NativeSelect>
+            <FieldDescription id={`${id}-frequency-help`}>
+              Monthly cases record the month they cover. A service with cases keeps its frequency.
+            </FieldDescription>
+            <FieldError id={`${id}-frequency-error`}>{errors.frequency}</FieldError>
+          </Field>
+          {form.frequency === 'monthly' && (
+            <Field data-invalid={errors.dueDay !== undefined}>
+              <FieldLabel htmlFor={`${id}-due-day`}>Monthly due day</FieldLabel>
+              <Input
+                id={`${id}-due-day`}
+                inputMode="numeric"
+                value={form.dueDay}
+                aria-invalid={errors.dueDay !== undefined}
+                aria-describedby={describedBy('dueDay', `${id}-due-day-help`)}
+                onChange={(event) => {
+                  set('dueDay', event.target.value);
+                }}
+              />
+              <FieldDescription id={`${id}-due-day-help`}>
+                Day (1–28) of the month after the period. Changes apply to new cases only.
+              </FieldDescription>
+              <FieldError id={`${id}-dueDay-error`}>{errors.dueDay}</FieldError>
+            </Field>
+          )}
+        </div>
         <Field>
           <FieldLabel htmlFor={`${id}-policy`}>Duplicate open cases</FieldLabel>
           <NativeSelect
@@ -311,7 +368,8 @@ function ServiceForm({
             ))}
           </NativeSelect>
           <FieldDescription id={`${id}-policy-help`}>
-            Applies when a client already has an open case for this service and tax year.
+            Applies when a client already has an open case for this service and tax year (or month,
+            for a monthly service).
           </FieldDescription>
         </Field>
         <Field data-invalid={errors.templateId !== undefined}>
@@ -404,7 +462,11 @@ function ServiceTable({
             <TableCell className="text-right font-mono tabular-nums">
               {FIRM_CURRENCY} {formatMinorAmount(service.defaultFeeMinor)}
             </TableCell>
-            <TableCell>{service.defaultDeadlineOffsetDays} days</TableCell>
+            <TableCell>
+              {service.filingFrequency === 'monthly' && service.monthlyDueDay !== null
+                ? `Monthly, due day ${String(service.monthlyDueDay)}`
+                : `${String(service.defaultDeadlineOffsetDays)} days`}
+            </TableCell>
             <TableCell>{service.duplicateCasePolicy === 'block' ? 'Blocked' : 'Warn'}</TableCell>
             <TableCell>
               {service.workflowTemplate.name}{' '}

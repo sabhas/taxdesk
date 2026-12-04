@@ -39,12 +39,14 @@ function readFilters(parameters: URLSearchParams): ClientListParameters {
   const state = parameters.get('state');
   const manager = parameters.get('manager');
   const group = parameters.get('group');
+  const registration = parameters.get('registration');
   const q = parameters.get('q');
   return {
     ...(q === null || q.length === 0 ? {} : { q }),
     ...(type === 'individual' || type === 'aop' || type === 'company' ? { type } : {}),
     ...(manager === null || manager.length === 0 ? {} : { manager }),
     ...(group === null || group.length === 0 ? {} : { group }),
+    ...(registration === 'gst' || registration === 'pst' ? { registration } : {}),
     state: state === 'archived' || state === 'all' ? state : 'active',
   };
 }
@@ -180,6 +182,7 @@ export function ClientsPage() {
     filters.type !== undefined ||
     filters.manager !== undefined ||
     filters.group !== undefined ||
+    filters.registration !== undefined ||
     filters.state !== 'active';
   const canManage = can('clients.manage');
 
@@ -206,7 +209,7 @@ export function ClientsPage() {
         role="search"
         aria-label="Clients"
         onSubmit={submitSearch}
-        className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto] lg:items-end"
+        className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-[minmax(0,2fr)_repeat(5,minmax(0,1fr))_auto] lg:items-end"
       >
         <Field>
           <FieldLabel htmlFor="client-search">Search</FieldLabel>
@@ -237,6 +240,21 @@ export function ClientsPage() {
                 {CLIENT_TYPE_OPTION_LABELS[type]}
               </NativeSelectOption>
             ))}
+          </NativeSelect>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="client-registration-filter">Sales tax</FieldLabel>
+          <NativeSelect
+            id="client-registration-filter"
+            className="w-full"
+            value={filters.registration ?? ''}
+            onChange={(event) => {
+              updateFilter('registration', event.target.value);
+            }}
+          >
+            <NativeSelectOption value="">Any registration</NativeSelectOption>
+            <NativeSelectOption value="gst">Registered for GST</NativeSelectOption>
+            <NativeSelectOption value="pst">Registered for PST</NativeSelectOption>
           </NativeSelect>
         </Field>
         <Field>
@@ -338,7 +356,26 @@ export function ClientsPage() {
                         {client.clientCode}
                       </div>
                     </TableCell>
-                    <TableCell>{CLIENT_TYPE_LABELS[client.type]}</TableCell>
+                    <TableCell>
+                      {CLIENT_TYPE_LABELS[client.type]}
+                      {(client.registeredForGst || client.registeredForPst) && (
+                        <span className="mt-1 flex gap-1">
+                          {client.registeredForGst && (
+                            <Badge variant="outline" title="Registered for GST (Sales Tax)">
+                              GST
+                            </Badge>
+                          )}
+                          {client.registeredForPst && (
+                            <Badge
+                              variant="outline"
+                              title="Registered for PST (Sales Tax on Services)"
+                            >
+                              PST
+                            </Badge>
+                          )}
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell className="font-mono text-xs">
                       {client.cnicMasked ?? client.ntnMasked ?? '—'}
                     </TableCell>

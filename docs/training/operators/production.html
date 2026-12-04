@@ -200,6 +200,14 @@ pnpm deploy:web:production</code></pre>
           <h2 id="day-two">Ongoing operations</h2>
           <ul>
             <li><strong>Daily:</strong> check the backup export and platform posture workflows. Act on any issue they open.</li>
+            <li>
+              <strong>On the 1st of each month:</strong> open
+              <span class="path">Firm settings</span> → Monthly sales tax returns and confirm a
+              successful run for last month. If the card warns that no run succeeded in 48 hours,
+              look at the Worker's cron trigger and logs (<code>sales_tax_job.*</code> events carry
+              IDs and counts only), fix the cause, then press <span class="ui">Run now</span>. Runs
+              never open a second case for a month, so retrying is safe.
+            </li>
             <li><strong>Weekly:</strong> look at <span class="path">Document storage</span> health and run reconciliation.</li>
             <li>
               <strong>Monthly:</strong> review users and roles, deactivate leavers, and scan

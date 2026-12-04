@@ -1,3 +1,4 @@
+import { formatTaxPeriod } from '@taxdesk/shared';
 import type {
   CaseActivityAction,
   CaseField,
@@ -79,6 +80,14 @@ export function formatDate(date: string): string {
 
 export function formatDateTime(value: string): string {
   return new Date(value).toLocaleString();
+}
+
+/**
+ * What a case covers: the month for a monthly case (`Nov 2026`, Epic 10),
+ * otherwise the tax year.
+ */
+export function casePeriodLabel(taxYear: number, taxPeriod: string | null): string {
+  return taxPeriod === null ? `Tax year ${String(taxYear)}` : formatTaxPeriod(taxPeriod);
 }
 
 /** Pakistani tax years end on 30 June: tax year 2026 covers July 2025–June 2026. */

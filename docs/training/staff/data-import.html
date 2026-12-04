@@ -33,8 +33,8 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td>1</td><td><code>clients.v1</code></td><td>Clients with one primary contact</td><td><code>docs/templates/imports/clients-v1.csv</code></td></tr>
-                <tr><td>2</td><td><code>cases.v1</code></td><td>Open tax cases</td><td><code>docs/templates/imports/cases-v1.csv</code></td></tr>
+                <tr><td>1</td><td><code>clients.v2</code></td><td>Clients with one primary contact and sales tax registration</td><td><code>docs/templates/imports/clients-v2.csv</code></td></tr>
+                <tr><td>2</td><td><code>cases.v2</code></td><td>Open tax cases, with a month for monthly services</td><td><code>docs/templates/imports/cases-v2.csv</code></td></tr>
                 <tr><td>3</td><td><code>opening_balances.v1</code></td><td>One <strong>finalized</strong> invoice per balance</td><td><code>docs/templates/imports/opening-balances-v1.csv</code></td></tr>
               </tbody>
             </table>
@@ -43,6 +43,16 @@
             Download templates from the Templates list on <span class="path">Data import</span>.
             Before importing cases, create the services they reference. Each case follows its
             service's workflow (the latest published version).
+          </p>
+          <p>
+            <code>clients.v2</code> has two optional columns, <code>registered_for_gst</code> and
+            <code>registered_for_pst</code> (<code>yes</code> or <code>no</code>; empty means no). A
+            registered client gets monthly return cases from the next 1st (see
+            <a href="clients.html#sales-tax">Sales tax registration</a>). In
+            <code>cases.v2</code>, a monthly service such as <em>Sales Tax - STR Original</em> needs
+            <code>tax_period</code> as <code>YYYY-MM</code>, for example <code>2026-11</code>; leave
+            <code>tax_year</code> empty and TaxDesk derives it. An annual service needs
+            <code>tax_year</code> and an empty <code>tax_period</code>.
           </p>
 
           <h3 id="file-rules">File rules</h3>
@@ -145,7 +155,10 @@
                 <tr><td><code>IMPORT_STALE</code></td><td>Records changed since the dry run</td><td><span class="ui">Revalidate</span>, then review again</td></tr>
                 <tr><td><code>IMPORT_ALREADY_COMMITTED</code></td><td>The batch is already done</td><td>Nothing to do</td></tr>
                 <tr><td><code>IDENTIFIER_CHANGED</code></td><td>A re-import tried to change a CNIC/NTN</td><td>Identifiers cannot change through import</td></tr>
-                <tr><td><code>EXISTING_CASE</code></td><td>An open case already exists for that client, service, and year</td><td>It is linked, not duplicated (informational)</td></tr>
+                <tr><td><code>EXISTING_CASE</code></td><td>An open case already exists for that client, service, and year (or month)</td><td>It is linked, not duplicated (informational)</td></tr>
+                <tr><td><code>PERIOD_REQUIRED</code></td><td>A monthly service's row has no <code>tax_period</code></td><td>Add the month as <code>YYYY-MM</code></td></tr>
+                <tr><td><code>PERIOD_NOT_ALLOWED</code></td><td>An annual service's row has a <code>tax_period</code></td><td>Clear it and give <code>tax_year</code></td></tr>
+                <tr><td><code>PERIOD_YEAR_MISMATCH</code></td><td><code>tax_year</code> is not the tax year containing the month</td><td>Leave <code>tax_year</code> empty, or fix it (November 2026 is 2027)</td></tr>
               </tbody>
             </table>
           </div>

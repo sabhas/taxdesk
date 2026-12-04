@@ -119,6 +119,15 @@ export function createInMemoryClientRepository(state: InMemoryClientState): Clie
   };
 
   return {
+    listSalesTaxRegistered: async (registration) =>
+      [...state.clients.values()]
+        .filter((record) => {
+          const since =
+            registration === 'gst' ? record.salesTax.gstSince : record.salesTax.pstSince;
+          return since !== null;
+        })
+        .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0))
+        .map((record) => ({ ...record })),
     nextClientNumber: async () => {
       state.clientSequence += 1;
       return state.clientSequence;
@@ -221,6 +230,12 @@ export function createInMemoryClientRepository(state: InMemoryClientState): Clie
             return false;
           }
           if (filter.type !== null && record.type !== filter.type) {
+            return false;
+          }
+          if (filter.registration === 'gst' && record.salesTax.gstSince === null) {
+            return false;
+          }
+          if (filter.registration === 'pst' && record.salesTax.pstSince === null) {
             return false;
           }
           if (filter.manager === 'unassigned' && record.assignedManagerUserId !== null) {

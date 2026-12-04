@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { IsoDateSchema } from './case.js';
 import { UuidSchema, UuidV7Schema } from './id.js';
+import { TaxPeriodSchema, formatTaxPeriod } from './tax-period.js';
 import {
   FIRM_CURRENCY,
   MinorAmountSchema,
@@ -345,12 +346,21 @@ export const InvoiceListSchema = z
 export type InvoiceList = z.infer<typeof InvoiceListSchema>;
 
 /**
- * The default line for billing a case: its service and tax year. A case
- * invoice and a combined-invoice case line both start from it, with the case's
- * service fee as the unit amount.
+ * The default line for billing a case: its service and tax year, or for a
+ * monthly case its month (`Sales Tax - STR Original — Nov 2026`, Epic 10). A
+ * case invoice and a combined-invoice case line both start from it, with the
+ * case's service fee as the unit amount.
  */
-export function caseLineDescription(serviceName: string, taxYear: number): string {
-  return `${serviceName} (tax year ${String(taxYear)})`.slice(0, INVOICE_LIMITS.descriptionMax);
+export function caseLineDescription(
+  serviceName: string,
+  taxYear: number,
+  taxPeriod: string | null = null,
+): string {
+  const text =
+    taxPeriod === null
+      ? `${serviceName} (tax year ${String(taxYear)})`
+      : `${serviceName} — ${formatTaxPeriod(taxPeriod)}`;
+  return text.slice(0, INVOICE_LIMITS.descriptionMax);
 }
 
 /** One member's share of a combined invoice, in the order the client first appears. */
@@ -410,6 +420,8 @@ export const BillableCaseSchema = z
     caseCode: z.string(),
     serviceName: z.string(),
     taxYear: z.number().int(),
+    /** `YYYY-MM` for a monthly case (Epic 10), otherwise `null`. */
+    taxPeriod: TaxPeriodSchema.nullable(),
     description: z.string().min(1).max(INVOICE_LIMITS.descriptionMax),
     unitAmountMinor: MinorAmountSchema,
     otherInvoices: z.array(CaseInvoiceRefSchema),

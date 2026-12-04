@@ -24,8 +24,8 @@ the `imports.manage` permission for every import endpoint).
 
 | Template | File | Creates | Import order |
 | --- | --- | --- | --- |
-| `clients.v1` | [`clients-v1.csv`](../templates/imports/clients-v1.csv) | Clients, with one primary contact | 1 |
-| `cases.v1` | [`cases-v1.csv`](../templates/imports/cases-v1.csv) | Open tax cases | 2 |
+| `clients.v2` | [`clients-v2.csv`](../templates/imports/clients-v2.csv) | Clients, with one primary contact and sales tax registration | 1 |
+| `cases.v2` | [`cases-v2.csv`](../templates/imports/cases-v2.csv) | Open tax cases, with a month for monthly services | 2 |
 | `opening_balances.v1` | [`opening-balances-v1.csv`](../templates/imports/opening-balances-v1.csv) | One finalized invoice per balance | 3 |
 
 The committed files, the download in the app
@@ -35,8 +35,10 @@ drift. Example rows are synthetic: CNICs use the impossible `00000` region and
 emails use `example.test`. Never put real client data in a template, fixture,
 or test.
 
-A later template version (`clients.v2`) will be added beside v1, never by
-changing v1, so a file prepared for v1 keeps validating the same way.
+Version 2 of the client and case templates (Epic 10) added the sales tax
+registration columns and `tax_period`. It replaced version 1 before any
+environment imported data. A later change will again add a new version rather
+than change an existing one.
 
 ### File rules
 
@@ -53,7 +55,7 @@ changing v1, so a file prepared for v1 keeps validating the same way.
   (1–64 letters, digits, `.`, `_`, `/`, `-`, unique within the file). It links
   the row to the record it creates and makes a re-import safe.
 
-### `clients.v1`
+### `clients.v2`
 
 | Column | Required | Format and normalization |
 | --- | --- | --- |
@@ -69,27 +71,30 @@ changing v1, so a file prepared for v1 keeps validating the same way.
 | `contact_phone` | no | 7–15 digits. `0300…` is stored as `92300…`. |
 | `assigned_manager_username` | no | An active staff member's username. |
 | `notes` | no | Up to 4,000 characters; never copied into audit history. |
+| `registered_for_gst` | no | `yes` or `no` (case-insensitive); empty means `no`. A GST-registered client gets a Sales Tax return case each month. |
+| `registered_for_pst` | no | `yes` or `no`; empty means `no`. A PST-registered client gets a Sales Tax on Services return case each month. |
 
 Contacts are written only when a client is created. A re-import updates the
-legal name, display name, notes, and assigned manager; it never changes the
+legal name, display name, notes, assigned manager, and registration flags; it never changes the
 type, CNIC, or NTN (a different value is an `IDENTIFIER_CHANGED` error).
 
-### `cases.v1`
+### `cases.v2`
 
 | Column | Required | Format |
 | --- | --- | --- |
 | `external_ref` | always | A row already imported is skipped. |
-| `client_ref` | always | A client code (`CL-00001`) or a `clients.v1` external reference that was already committed. The client must not be archived. |
+| `client_ref` | always | A client code (`CL-00001`) or a `clients.v2` external reference that was already committed. The client must not be archived. |
 | `service` | always | The name of an active service, case-insensitive. The case follows the service's workflow (its latest published version). |
-| `tax_year` | always | 2000–2100. |
-| `due_date` | no | `YYYY-MM-DD`. Defaults to the import date (firm timezone) plus the service's deadline offset. |
+| `tax_year` | annual services | 2000–2100. For a monthly service it may be empty; if given it must be the tax year containing `tax_period` (`PERIOD_YEAR_MISMATCH`). |
+| `tax_period` | monthly services | `YYYY-MM`, the month the return covers. Required for a monthly service (`PERIOD_REQUIRED`) and refused for an annual one (`PERIOD_NOT_ALLOWED`). The tax year is derived: July–June, so `2026-11` is tax year 2027. |
+| `due_date` | no | `YYYY-MM-DD`. Defaults to the service's monthly due day after the period for a monthly service, otherwise the import date (firm timezone) plus the service's deadline offset. |
 | `status` | no | The key of an **open** status in that workflow (for example `in_preparation`). Defaults to the initial status. Only active work is imported. The case history records the initial status and the move to the imported status. |
 | `primary_consultant_username`, `reviewer_username` | no | Active staff who can work cases; the reviewer must differ from the consultant. Leave the consultant empty for the unassigned queue. |
 | `notes` | no | Up to 4,000 characters. |
 
-An open case for the same client, service, and tax year is linked, not
-duplicated (`EXISTING_CASE`). Two rows for the same client, service, and year
-in one file are an error.
+An open case for the same client, service, and tax year (or month, for a monthly
+service) is linked, not duplicated (`EXISTING_CASE`). Two such rows in one file
+are an error.
 
 ### `opening_balances.v1`
 
@@ -97,7 +102,7 @@ in one file are an error.
 | --- | --- | --- |
 | `external_ref` | always | A row already imported is skipped, so a balance is never billed twice. |
 | `client_ref` | always | As for cases. |
-| `case_ref` | no | A case code (`TC-00001`) or a committed `cases.v1` external reference. The case must belong to the same client. |
+| `case_ref` | no | A case code (`TC-00001`) or a committed `cases.v2` external reference. The case must belong to the same client. |
 | `as_of_date` | always | `YYYY-MM-DD`, not in the future. Becomes the invoice issue date. |
 | `due_date` | no | On or after `as_of_date`. |
 | `amount` | always | PKR above zero with at most two decimals; thousands separators allowed (`12,500.50`). |

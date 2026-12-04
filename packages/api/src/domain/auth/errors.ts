@@ -124,7 +124,12 @@ export type AuthErrorCode =
   | 'IMPORT_ROW_NOT_REVIEWABLE'
   | 'IMPORT_STALE'
   | 'IMPORT_ALREADY_COMMITTED'
-  | 'IMPORT_COMMIT_IN_PROGRESS';
+  | 'IMPORT_COMMIT_IN_PROGRESS'
+  | 'SERVICE_FREQUENCY_LOCKED'
+  | 'CASE_PERIOD_REQUIRED'
+  | 'CASE_PERIOD_NOT_ALLOWED'
+  | 'SALES_TAX_SERVICE_INVALID'
+  | 'SALES_TAX_RUN_NOT_FOUND';
 
 export interface AuthErrorOptions {
   readonly errors?: readonly FieldError[];

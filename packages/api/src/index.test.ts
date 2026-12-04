@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppInfoSchema, HealthSchema, ProblemDetailsSchema } from '@taxdesk/shared';
 import type { ApiBindings } from './config.js';
-import app from './index.js';
+import worker, { createApp } from './index.js';
+
+// The Worker's fetch handler is this app; `request` is Hono's test entry.
+const app = createApp();
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -186,5 +189,12 @@ describe('GET /health', () => {
     expect(rawBody).not.toContain('local');
     expect(rawBody).not.toContain('db.internal');
     expect(errorSpy).toHaveBeenCalledOnce();
+  });
+});
+
+describe('Worker entry', () => {
+  it('serves fetch and the daily scheduled trigger', () => {
+    expect(typeof worker.fetch).toBe('function');
+    expect(typeof worker.scheduled).toBe('function');
   });
 });

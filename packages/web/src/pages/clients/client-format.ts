@@ -28,6 +28,8 @@ export const CLIENT_FIELD_LABELS: Readonly<Record<ClientField, string>> = {
   contacts: 'Contacts',
   notes: 'Notes',
   assignedManager: 'Assigned manager',
+  registeredForGst: 'Registered for GST',
+  registeredForPst: 'Registered for PST',
 };
 
 export const ACTIVITY_LABELS: Readonly<Record<ClientActivityAction, string>> = {

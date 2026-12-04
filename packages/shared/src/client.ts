@@ -340,6 +340,10 @@ const sharedCreateFields = {
   duplicateOverrideReason: DuplicateOverrideReasonSchema.optional(),
   /** The client's group head (TD-207). Omit or send `null` for no group. */
   parentClientId: UuidV7Schema.nullable().optional(),
+  /** Registered for GST: a monthly Sales Tax return case is opened (Epic 10). Omitted means no. */
+  registeredForGst: z.boolean().optional(),
+  /** Registered for PST: a monthly Sales Tax on Services return case is opened (Epic 10). Omitted means no. */
+  registeredForPst: z.boolean().optional(),
 };
 
 /**
@@ -384,6 +388,9 @@ const sharedUpdateFields = {
    * to clear it, or omitted to keep the stored link unchanged.
    */
   parentClientId: UuidV7Schema.nullable().optional(),
+  /** Sales tax registration (Epic 10). Omit to keep the stored value. */
+  registeredForGst: z.boolean().optional(),
+  registeredForPst: z.boolean().optional(),
 };
 
 /** One linked member of an AOP: an individual client and an optional profit share. */
@@ -520,6 +527,9 @@ export const ClientSchema = z
     aopMembers: z.array(ClientAopLinkSchema),
     /** The AOPs an individual is a member of (TD-208); visible AOPs only. */
     aopMemberships: z.array(ClientAopLinkSchema),
+    /** Sales tax registration (Epic 10): monthly return cases are opened for each. */
+    registeredForGst: z.boolean(),
+    registeredForPst: z.boolean(),
     state: ClientStateSchema,
     archivedAt: z.iso.datetime().nullable(),
     createdAt: z.iso.datetime(),
@@ -545,6 +555,8 @@ export const ClientListItemSchema = z
     parentClient: ClientGroupRefSchema.nullable(),
     /** Number of visible group members when this client is a group head. */
     memberCount: z.number().int().min(0),
+    registeredForGst: z.boolean(),
+    registeredForPst: z.boolean(),
     state: ClientStateSchema,
     updatedAt: z.iso.datetime(),
   })
@@ -586,6 +598,8 @@ export const ClientListQuerySchema = z
     /** A group head's client ID: the head and all its visible members. */
     group: UuidSchema.optional(),
     grouping: z.enum(CLIENT_GROUPING_FILTERS).optional(),
+    /** Only clients registered for GST or for PST (Epic 10). */
+    registration: z.enum(['gst', 'pst']).optional(),
     limit: z.coerce.number().int().min(1).max(100).default(25),
     cursor: z.string().min(1).max(512).optional(),
   })
@@ -640,6 +654,8 @@ export const CLIENT_FIELDS = [
   'contacts',
   'notes',
   'assignedManager',
+  'registeredForGst',
+  'registeredForPst',
 ] as const;
 export const ClientFieldSchema = z.enum(CLIENT_FIELDS);
 export type ClientField = z.infer<typeof ClientFieldSchema>;

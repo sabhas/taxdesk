@@ -148,4 +148,8 @@ export const AUDIT_ACTIONS = {
   importCommitStarted: 'import.commit_started',
   importCommitted: 'import.committed',
   importExceptionsExported: 'import.exceptions_exported',
+  salesTaxMappingUpdated: 'sales_tax.mapping_updated',
+  salesTaxJobRunRequested: 'sales_tax_job.run_requested',
+  salesTaxJobRunCompleted: 'sales_tax_job.run_completed',
+  salesTaxJobRunFailed: 'sales_tax_job.run_failed',
 } as const;

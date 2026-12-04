@@ -27,6 +27,7 @@
               <li><a href="#invite">Invite a user</a></li>
               <li><a href="#manage">Change role, reset, deactivate</a></li>
               <li><a href="#firm-settings">Firm settings</a></li>
+              <li><a href="#sales-tax-job">Monthly sales tax returns</a></li>
               <li><a href="#storage">Document storage</a></li>
               <li><a href="#audit">Audit history</a></li>
               <li><a href="#routine">Administrator routine</a></li>
@@ -214,6 +215,43 @@
             meantime you see "Settings changed" and must reload.
           </p>
 
+          <h2 id="sales-tax-job">Monthly sales tax returns</h2>
+          <p>
+            The <span class="ui">Monthly sales tax returns</span> card on
+            <span class="path">Firm settings</span> controls the monthly job. Every day at 00:05
+            (firm time) the job opens a return case for each client registered for GST or PST (see
+            <a href="clients.html#sales-tax">Sales tax registration</a>) that does not yet have one
+            for the month just ended. Running daily means a missed day is repaired the next day.
+            Everyone can see the card; only administrators can change it.
+          </p>
+          <h3 id="sales-tax-services">Which service each registration opens</h3>
+          <p>
+            <span class="ui">Service opened for clients registered for GST</span> starts as
+            <em>Sales Tax - STR Original</em>, and the PST one as
+            <em>Sales Tax on Services - PSTR</em>. Only active monthly services can be chosen;
+            <span class="ui">Open no cases</span> turns a registration off. Select
+            <span class="ui">Save services</span>; the change is audited
+            (<code>sales_tax.mapping_updated</code>) and applies from the next run. If the chosen
+            service is archived or made annual, the card shows a warning and the job opens nothing
+            for that registration until you choose another.
+          </p>
+          <h3 id="sales-tax-runs">Recent runs and Run now</h3>
+          <p>
+            <span class="ui">Recent runs</span> lists the last 10 runs: when, the month, whether it
+            was <em>Scheduled</em> or <em>Run now by</em> someone, the result, and how many cases
+            were opened, skipped, or failed. Clients the job skipped for a reason (archived client,
+            no service, a failure) are listed by client code. A client whose case for the month
+            already exists is only counted.
+          </p>
+          <p>
+            If no run has succeeded in 48 hours the card warns you. Select
+            <span class="ui">Run now</span> to run the job straight away. It follows exactly the
+            same rules, so it never opens a second case for a month. A retry after a dropped
+            connection returns the same run. Run now is audited
+            (<code>sales_tax_job.run_requested</code>); every run writes
+            <code>sales_tax_job.run_completed</code> or <code>.run_failed</code>.
+          </p>
+
           <h2 id="storage">Document storage</h2>
           <p>
             <span class="path">Document storage</span> connects the firm's OneDrive once, shows
@@ -276,6 +314,11 @@
             <li><strong>New joiner:</strong> invite with the smallest suitable role, and check MFA shows Enabled the next day.</li>
             <li><strong>Leaver:</strong> deactivate on their last day, reassign their clients and cases, and remove their share of the OneDrive app folder.</li>
             <li><strong>Weekly:</strong> check storage health, and run reconciliation if anything looks off.</li>
+            <li>
+              <strong>On the 1st of each month:</strong> check the
+              <a href="#sales-tax-runs">Monthly sales tax returns</a> card shows a successful run
+              for last month, and that the GST and PST services have no warning.
+            </li>
             <li>
               <strong>Monthly:</strong> review users (anyone still <span class="ui">Invited</span>
               or with MFA <span class="ui">Not set up</span>?) and scan audit history for

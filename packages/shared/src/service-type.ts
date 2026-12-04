@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { UuidV7Schema } from './id.js';
+import { FilingFrequencySchema, MonthlyDueDaySchema } from './tax-period.js';
 
 /**
  * Deployment-wide service catalog (Epic 3, TD-301, TD-311). A case copies the
@@ -23,8 +24,9 @@ export const CURRENCY_MINOR_UNITS = 100;
 export const FIRM_CURRENCY = 'PKR';
 
 /**
- * What to do when a client already has an active case for the same service
- * and tax year: `warn` asks for an audited reason, `block` refuses.
+ * What to do when a client already has an open case for the same service and
+ * tax year (or, for a monthly service, the same tax period): `warn` asks for
+ * an audited reason, `block` refuses.
  */
 export const DUPLICATE_CASE_POLICIES = ['warn', 'block'] as const;
 export const DuplicateCasePolicySchema = z.enum(DUPLICATE_CASE_POLICIES);
@@ -87,16 +89,52 @@ const serviceFields = {
   categoryId: z.string().min(1, 'Choose a category.').pipe(UuidV7Schema),
   /** Template whose latest published version every new case of this service follows. */
   workflowTemplateId: z.string().min(1, 'Choose a workflow.').pipe(UuidV7Schema),
+  /**
+   * `monthly` services file one return per month; their cases carry a tax
+   * period (Epic 10). Omitted: `annual` on create, unchanged on update.
+   */
+  filingFrequency: FilingFrequencySchema.optional(),
+  /**
+   * Day of the month after the period the return is due; set exactly for
+   * monthly services. Omitted: none on create, unchanged on update.
+   */
+  monthlyDueDay: MonthlyDueDaySchema.nullable().optional(),
+};
+
+/**
+ * A monthly service needs a due day; an annual one has none. Checked here when
+ * the request names the frequency, and by the API on the merged values.
+ */
+function dueDayMatchesFrequency(value: {
+  readonly filingFrequency?: 'annual' | 'monthly' | undefined;
+  readonly monthlyDueDay?: number | null | undefined;
+}): boolean {
+  if (value.filingFrequency === undefined) {
+    return true;
+  }
+  return (value.filingFrequency === 'monthly') === (value.monthlyDueDay != null);
+}
+
+const dueDayMessage = {
+  message: 'Set a due day for a monthly service, and none for an annual one.',
+  path: ['monthlyDueDay'],
 };
 
 export const ServiceTypeCreateRequestSchema = z
-  .object({ ...serviceFields, description: serviceFields.description.default('') })
-  .strict();
+  .object({
+    ...serviceFields,
+    description: serviceFields.description.default(''),
+  })
+  .strict()
+  .refine(dueDayMatchesFrequency, dueDayMessage);
 
 export type ServiceTypeCreateRequest = z.infer<typeof ServiceTypeCreateRequestSchema>;
 
 /** Full replacement of the editable fields, guarded by `If-Match`. */
-export const ServiceTypeUpdateRequestSchema = z.object(serviceFields).strict();
+export const ServiceTypeUpdateRequestSchema = z
+  .object(serviceFields)
+  .strict()
+  .refine(dueDayMatchesFrequency, dueDayMessage);
 
 export type ServiceTypeUpdateRequest = z.infer<typeof ServiceTypeUpdateRequestSchema>;
 
@@ -108,6 +146,8 @@ export const ServiceTypeSchema = z
     defaultFeeMinor: MinorAmountSchema,
     defaultDeadlineOffsetDays: z.number().int().min(0),
     duplicateCasePolicy: DuplicateCasePolicySchema,
+    filingFrequency: FilingFrequencySchema,
+    monthlyDueDay: MonthlyDueDaySchema.nullable(),
     category: z
       .object({
         id: UuidV7Schema,

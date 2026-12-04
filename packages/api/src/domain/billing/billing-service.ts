@@ -415,7 +415,11 @@ export class BillingService {
           ? []
           : [
               {
-                description: caseLineDescription(taxCase.serviceName, taxCase.taxYear),
+                description: caseLineDescription(
+                  taxCase.serviceName,
+                  taxCase.taxYear,
+                  taxCase.taxPeriod,
+                ),
                 quantity: 1,
                 unitAmountMinor: taxCase.serviceFeeMinor,
               },
@@ -982,7 +986,8 @@ export class BillingService {
         caseCode: taxCase.caseCode,
         serviceName: taxCase.serviceName,
         taxYear: taxCase.taxYear,
-        description: caseLineDescription(taxCase.serviceName, taxCase.taxYear),
+        taxPeriod: taxCase.taxPeriod,
+        description: caseLineDescription(taxCase.serviceName, taxCase.taxYear, taxCase.taxPeriod),
         unitAmountMinor: taxCase.serviceFeeMinor,
         otherInvoices: await this.otherInvoicesForCase(repositories, actor, taxCase.id, record.id),
       });

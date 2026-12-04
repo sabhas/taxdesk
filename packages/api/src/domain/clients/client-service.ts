@@ -263,6 +263,24 @@ function displayNameFor(legalName: string, displayName: string | undefined): str
 }
 
 /**
+ * A registration flag's "since" time after an update: omitted keeps it,
+ * turning it on keeps an existing time or records `now`, turning it off clears it.
+ */
+function nextRegistrationSince(
+  current: string | null,
+  requested: boolean | undefined,
+  now: Date,
+): string | null {
+  if (requested === undefined) {
+    return current;
+  }
+  if (!requested) {
+    return null;
+  }
+  return current ?? now.toISOString();
+}
+
+/**
  * Client master records: creation with duplicate detection, optimistic
  * updates, archive/restore, search, and audit-safe activity history. Every
  * rule here is enforced server-side; the web form only mirrors it.
@@ -413,6 +431,8 @@ export class ClientService {
       groupMembers: members.map(toGroupRef),
       aopMembers,
       aopMemberships,
+      registeredForGst: record.salesTax.gstSince !== null,
+      registeredForPst: record.salesTax.pstSince !== null,
       state: record.deletedAt === null ? 'active' : 'archived',
       archivedAt: record.deletedAt,
       createdAt: record.createdAt,
@@ -583,6 +603,7 @@ export class ClientService {
     const page = await this.repositories.clients.list({
       search: query.q === undefined ? null : await this.searchTerms(query.q),
       type: query.type ?? null,
+      registration: query.registration ?? null,
       manager: query.manager ?? null,
       state: query.state,
       restrictToManagerUserId: canReadAllClients(actor) ? null : actor.userId,
@@ -634,6 +655,8 @@ export class ClientService {
         assignedManager: await lookup(record.assignedManagerUserId),
         parentClient: parent === undefined ? null : toGroupRef(parent),
         memberCount: memberCounts.get(record.id) ?? 0,
+        registeredForGst: record.salesTax.gstSince !== null,
+        registeredForPst: record.salesTax.pstSince !== null,
         state: record.deletedAt === null ? 'active' : 'archived',
         updatedAt: record.updatedAt,
       });
@@ -757,6 +780,10 @@ export class ClientService {
           notes: request.notes ?? '',
           assignedManagerUserId: request.assignedManagerUserId,
           parentClientId,
+          salesTax: {
+            gstSince: request.registeredForGst === true ? now.toISOString() : null,
+            pstSince: request.registeredForPst === true ? now.toISOString() : null,
+          },
           createdBy: actor.userId,
           deletedAt: null,
           createdAt: now.toISOString(),
@@ -775,6 +802,8 @@ export class ClientService {
             clientType: request.type,
             cnicMasked: cnic?.masked ?? null,
             ntnMasked: ntn?.masked ?? null,
+            registeredForGst: request.registeredForGst === true,
+            registeredForPst: request.registeredForPst === true,
           },
         });
         if (warnings.length > 0 && overrideReason !== undefined) {
@@ -915,6 +944,16 @@ export class ClientService {
     if (request.assignedManagerUserId !== current.assignedManagerUserId) {
       changed.push('assignedManager');
     }
+    // Sales tax registration (Epic 10): omitted keeps the stored flag; turning
+    // a flag on records now, so the first automatic case is for this month.
+    const salesTax = {
+      gstSince: nextRegistrationSince(current.salesTax.gstSince, request.registeredForGst, now),
+      pstSince: nextRegistrationSince(current.salesTax.pstSince, request.registeredForPst, now),
+    };
+    const gstChanged = (salesTax.gstSince !== null) !== (current.salesTax.gstSince !== null);
+    const pstChanged = (salesTax.pstSince !== null) !== (current.salesTax.pstSince !== null);
+    if (gstChanged) changed.push('registeredForGst');
+    if (pstChanged) changed.push('registeredForPst');
     const currentContacts = await this.repositories.clients.listContacts([current.id]);
     const nextContacts = contactRecords(current.id, request.contacts, now);
     const contactsChanged = !contactsEqual(currentContacts, nextContacts);
@@ -941,6 +980,7 @@ export class ClientService {
       notes: request.notes,
       assignedManagerUserId: request.assignedManagerUserId,
       parentClientId,
+      salesTax,
     };
 
     const updated = await this.dependencies.unitOfWork
@@ -994,6 +1034,8 @@ export class ClientService {
           };
           if (ordered.includes('cnic')) metadata['cnicMasked'] = cnic?.masked ?? null;
           if (ordered.includes('ntn')) metadata['ntnMasked'] = ntn?.masked ?? null;
+          if (gstChanged) metadata['registeredForGst'] = salesTax.gstSince !== null;
+          if (pstChanged) metadata['registeredForPst'] = salesTax.pstSince !== null;
           await appendAuditEvent(repositories.audit, now, {
             actorUserId: actor.userId,
             action: AUDIT_ACTIONS.clientUpdated,

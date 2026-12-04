@@ -228,6 +228,8 @@ describe('reports (TD-602, TD-603)', () => {
     client: { id: OTHER_ID, clientCode: 'CL-00001', displayName: 'Synthetic Client' },
     serviceName: 'Individual return',
     taxYear: 2026,
+    taxPeriod: null,
+    openedAutomatically: false,
     status: { key: 'in_progress', name: 'In progress', kind: 'open' },
     dueDate: '2026-09-30',
     urgency: null,

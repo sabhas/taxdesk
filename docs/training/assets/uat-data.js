@@ -844,4 +844,105 @@ window.TAXDESK_UAT = [
       },
     ],
   },
+  {
+    epic: '10',
+    title: 'Recurring sales tax returns',
+    stories: [
+      {
+        id: 'TD-1001',
+        title: 'Contracts and schema',
+        cases: [
+          ['Monthly services are seeded', 'manager', 'pos', 'Fresh database', ['Services → Sales Tax category'], 'STR Original, STR Revised, and PSTR show "Monthly, due day 18"'],
+          ['Period rules hold in the database', 'operator', 'neg', 'Test database, a monthly case', ['Try to UPDATE its tax_period with SQL'], 'The trigger refuses it'],
+        ],
+      },
+      {
+        id: 'TD-1002',
+        title: 'Service filing frequency and due day',
+        cases: [
+          ['Make a service monthly', 'manager', 'pos', 'A new service with no cases', ['Edit → Filing frequency: Monthly → Monthly due day 20 → Save service'], 'The list shows "Monthly, due day 20"'],
+          ['Due day out of range', 'manager', 'neg', '—', ['Set Monthly due day to 31'], 'Refused beside the field (1 to 28)'],
+          ['Frequency locked once used', 'manager', 'neg', 'A monthly service with a case', ['Change Filing frequency to Annual → Save service'], 'Refused with a message that the service has cases'],
+          ['New due day only for new cases', 'manager', 'pos', 'A monthly case due on the 18th', ['Change the due day to 15', 'Open the existing case'], 'Existing case still due on the 18th'],
+        ],
+      },
+      {
+        id: 'TD-1003',
+        title: 'Periods on manual case opening and the cases page',
+        cases: [
+          ['Open a monthly case', 'consultant', 'pos', 'Client; STR Original service', ['New case → choose STR Original', 'Check Tax period (month) and Due date'], 'Month starts at last month, the tax year is shown (Nov 2026 is 2027), and the due date is the 18th of the next month'],
+          ['Duplicate month refused', 'consultant', 'neg', 'An STR Original case for Nov 2026', ['Open another STR Original case for Nov 2026'], 'Refused, naming the existing case and "Nov 2026"'],
+          ['Revised return warns', 'consultant', 'pos', 'An STR Revised case for Nov 2026', ['Open another for Nov 2026'], 'Possible duplicate case: a reason lets you continue'],
+          ['Filter by month', 'manager', 'pos', 'Cases for Oct and Nov 2026', ['Cases → Tax period (month) → Nov 2026'], 'Only the November monthly cases are listed, and the queue counts follow'],
+          ['Annual services unchanged', 'consultant', 'pos', '—', ['New case → an Income Tax service'], 'Tax year box, as before'],
+        ],
+      },
+      {
+        id: 'TD-1004',
+        title: 'Client sales tax registration',
+        cases: [
+          ['Register a client for GST', 'manager', 'pos', 'A client', ['Edit → tick Registered for GST → Save'], 'GST badge on the client page and list; activity shows the change'],
+          ['Filter registered clients', 'manager', 'pos', 'GST and PST clients', ['Clients → Sales tax → Registered for PST'], 'Only PST-registered clients'],
+          ['Unticking stops future cases', 'manager', 'pos', 'A GST client with an automatic case', ['Untick Registered for GST', 'Wait for (or run) the next month'], 'Existing case unchanged; no new case for the client'],
+          ['Read-only cannot change it', 'read_only', 'neg', '—', ['Open a client'], 'No Edit button; the API refuses with 403'],
+        ],
+      },
+      {
+        id: 'TD-1005',
+        title: 'Registration-to-service mapping',
+        cases: [
+          ['Seeded mapping', 'admin', 'pos', 'Fresh database', ['Firm settings → Monthly sales tax returns'], 'GST opens STR Original, PST opens PSTR, with no warning'],
+          ['Only monthly services offered', 'admin', 'neg', '—', ['Open the GST service list'], 'Annual services are not listed'],
+          ['Archived service warns', 'admin', 'neg', 'Archive the PSTR service', ['Open Firm settings'], 'A warning says no PST cases will be opened until another service is chosen'],
+          ['Manager can only view', 'manager', 'neg', '—', ['Open Firm settings'], 'Mapping shown, controls disabled, no Save services or Run now'],
+        ],
+      },
+      {
+        id: 'TD-1006',
+        title: 'Monthly case job',
+        cases: [
+          ['Cases open on the 1st', 'admin', 'pos', 'GST and PST clients registered last month; staging', ['After 00:05 on the 1st, open Cases → Tax period = last month'], 'One STR Original case per GST client and one PSTR case per PST client, marked Automatic, assigned to the client manager, due on the 18th'],
+          ['First case is for the month ticked', 'manager', 'pos', 'Client ticked on 15 Nov', ['Check cases on 1 Dec and 1 Jan'], 'Nov case opened on 1 Dec; Dec case on 1 Jan; no October case'],
+          ['Existing case is not duplicated', 'admin', 'neg', 'A hand-opened STR Original case for last month', ['Run now'], 'No second case; the run counts it as skipped'],
+          ['Archived client skipped', 'admin', 'pos', 'An archived GST client', ['Run now'], 'Listed as "Client is archived" in Recent runs; no case'],
+          ['No client data in logs', 'operator', 'neg', 'Staging logs after a run', ['Search the Worker logs for the run'], 'Only IDs and counts; no names, CNICs, or NTNs'],
+        ],
+      },
+      {
+        id: 'TD-1007',
+        title: 'Job runs, run now, and health',
+        cases: [
+          ['Run now', 'admin', 'pos', '—', ['Firm settings → Run now'], 'A result message with opened/skipped/failed counts; the run is listed as "Run now by" you'],
+          ['Run now twice is safe', 'admin', 'neg', '—', ['Press Run now twice quickly'], 'No duplicate cases'],
+          ['Stale warning', 'admin', 'neg', 'No successful run for 48 hours', ['Open Firm settings'], 'A warning asks you to check the runs and use Run now'],
+          ['Only administrators run it', 'manager', 'neg', '—', ['Open Firm settings'], 'No Run now button; the API refuses with 403'],
+        ],
+      },
+      {
+        id: 'TD-1008',
+        title: 'Import formats',
+        cases: [
+          ['Import registration flags', 'admin', 'pos', 'clients.v2 file with registered_for_gst = yes', ['Dry run → Commit'], 'The client shows the GST badge'],
+          ['Monthly case needs a month', 'admin', 'neg', 'cases.v2 row for STR Original without tax_period', ['Dry run'], 'Row error PERIOD_REQUIRED'],
+          ['Wrong tax year for the month', 'admin', 'neg', 'cases.v2 row 2026 with tax_period 2026-11', ['Dry run'], 'Row error PERIOD_YEAR_MISMATCH'],
+          ['Bad flag value', 'admin', 'neg', 'clients.v2 row with registered_for_pst = maybe', ['Dry run'], 'Row error on registered_for_pst'],
+        ],
+      },
+      {
+        id: 'TD-1009',
+        title: 'Period on invoice lines',
+        cases: [
+          ['Invoice a monthly case', 'billing', 'pos', 'An STR Original case for Nov 2026', ['Create invoice from the case'], 'The first line reads "Sales Tax - STR Original — Nov 2026"'],
+          ['Annual wording unchanged', 'billing', 'pos', 'An income tax case', ['Create invoice from the case'], 'The line still says "(tax year …)"'],
+        ],
+      },
+      {
+        id: 'TD-1010',
+        title: 'Help, training, and UAT',
+        cases: [
+          ['Help matches the screens', 'any', 'pos', '—', ['Open Help from Clients, Cases, Services, and Firm settings'], 'Each guide describes the sales tax registration, month, and monthly job controls you see'],
+        ],
+      },
+    ],
+  },
 ];

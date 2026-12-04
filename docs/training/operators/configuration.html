@@ -194,6 +194,18 @@
           </div>
           <p>The Worker has no KV, R2, or D1 binding. R2 is used only by the backup workflow.</p>
 
+          <h3 id="cron">Cron trigger</h3>
+          <p>
+            <code>packages/api/wrangler.toml</code> declares one cron trigger,
+            <code>5 19 * * *</code>, at the top level and under <code>[env.staging.triggers]</code>
+            and <code>[env.production.triggers]</code>. Cron times are UTC, so the monthly sales tax
+            job runs daily at 00:05 Asia/Karachi. <code>wrangler deploy</code> registers it; there is
+            nothing else to configure. Check it in the Cloudflare dashboard under the Worker's
+            <strong>Triggers</strong>, and check runs on <span class="path">Firm settings</span>
+            (Monthly sales tax returns). Locally, start <code>wrangler dev --test-scheduled</code> and
+            open <code>/__scheduled?cron=5+19+*+*+*</code>.
+          </p>
+
           <h2 id="cli-env">Command-line tool variables</h2>
           <div class="table-wrap">
             <table>

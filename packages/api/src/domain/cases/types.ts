@@ -24,6 +24,10 @@ export interface TaxCaseRecord {
   readonly serviceName: string;
   readonly serviceFeeMinor: number;
   readonly taxYear: number;
+  /** `YYYY-MM` for a monthly service's case, `null` for an annual one (Epic 10). */
+  readonly taxPeriod: string | null;
+  /** Opened by the monthly sales tax job rather than a person. */
+  readonly openedAutomatically: boolean;
   readonly workflowVersionId: string;
   readonly workflowTemplateId: string;
   readonly workflowTemplateName: string;
@@ -127,6 +131,8 @@ export interface CaseQueryFilter {
   readonly primaryConsultantUserId: string | null;
   readonly reviewerUserId: string | null;
   readonly taxYear: number | null;
+  /** A tax period (`YYYY-MM`): only monthly cases for that month. Absent means any. */
+  readonly taxPeriod?: string | null;
   readonly clientId: string | null;
   /**
    * Group filter (TD-207): the visible clients of a group, resolved by the
@@ -249,6 +255,7 @@ export function matchesCaseFilter(
       record.primaryConsultantUserId === filter.primaryConsultantUserId) &&
     (filter.reviewerUserId === null || record.reviewerUserId === filter.reviewerUserId) &&
     (filter.taxYear === null || record.taxYear === filter.taxYear) &&
+    (filter.taxPeriod == null || record.taxPeriod === filter.taxPeriod) &&
     (filter.clientId === null || record.clientId === filter.clientId) &&
     (filter.groupClientIds == null || filter.groupClientIds.includes(record.clientId))
   );

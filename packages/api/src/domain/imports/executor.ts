@@ -90,6 +90,10 @@ async function createClient(
     notes: input.notes,
     assignedManagerUserId: execution.managerUserId,
     parentClientId: null,
+    salesTax: {
+      gstSince: input.registeredForGst ? at : null,
+      pstSince: input.registeredForPst ? at : null,
+    },
     createdBy: context.actorUserId,
     deletedAt: null,
     createdAt: at,
@@ -156,6 +160,11 @@ async function updateClient(
       assignedManagerUserId: execution.managerUserId,
       // CSV import does not carry a parent client yet (TD-207); keep the link.
       parentClientId: client.parentClientId,
+      // A flag that stays on keeps the time it was first turned on (Epic 10).
+      salesTax: {
+        gstSince: input.registeredForGst ? (client.salesTax.gstSince ?? now.toISOString()) : null,
+        pstSince: input.registeredForPst ? (client.salesTax.pstSince ?? now.toISOString()) : null,
+      },
     },
     expectedVersion: client.version,
     at: now.toISOString(),
@@ -231,6 +240,8 @@ async function createCase(
     serviceName: service.name,
     serviceFeeMinor: service.defaultFeeMinor,
     taxYear: execution.taxYear,
+    taxPeriod: execution.taxPeriod,
+    openedAutomatically: false,
     workflowVersionId: version.id,
     workflowTemplateId: template.id,
     workflowTemplateName: template.name,
@@ -265,6 +276,7 @@ async function createCase(
       clientId: client.id,
       serviceName: service.name,
       taxYear: execution.taxYear,
+      taxPeriod: execution.taxPeriod,
       workflowVersionId: version.id,
       toStatus: initial.name,
       dueDate: execution.dueDate,

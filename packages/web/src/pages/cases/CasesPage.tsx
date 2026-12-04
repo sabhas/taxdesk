@@ -49,7 +49,7 @@ import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
 import { groupServicesByCategory } from '../services/service-groups.js';
 import { GroupFilterField } from '../clients/GroupFilterField.js';
-import { STATUS_KIND_BADGE, formatDate, urgencyLabel } from './case-format.js';
+import { STATUS_KIND_BADGE, casePeriodLabel, formatDate, urgencyLabel } from './case-format.js';
 
 const PAGE_SIZE = 25;
 
@@ -70,6 +70,7 @@ const FILTER_KEYS = [
   'assignee',
   'reviewer',
   'taxYear',
+  'period',
   'group',
   'statusKind',
   'checklist',
@@ -278,7 +279,7 @@ export function CasesPage() {
       <form
         role="search"
         aria-label="Filter cases"
-        className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-5 lg:items-end"
+        className="mb-5 grid gap-3 sm:grid-cols-2 lg:grid-cols-6 lg:items-end"
         onSubmit={(event) => {
           event.preventDefault();
         }}
@@ -401,6 +402,18 @@ export function CasesPage() {
             }}
           />
         </Field>
+        <Field>
+          <FieldLabel htmlFor={`${headingId}-period`}>Tax period (month)</FieldLabel>
+          <Input
+            id={`${headingId}-period`}
+            type="month"
+            value={filters.period ?? ''}
+            onChange={(event) => {
+              const value = event.target.value;
+              setParameter('period', /^\d{4}-\d{2}$/u.test(value) ? value : '');
+            }}
+          />
+        </Field>
         <GroupFilterField
           id={`${headingId}-group`}
           value={filters.group ?? ''}
@@ -445,6 +458,7 @@ export function CasesPage() {
                   <TableHead>Case</TableHead>
                   <TableHead>Client</TableHead>
                   <TableHead>Service</TableHead>
+                  <TableHead>Period</TableHead>
                   <TableHead>Status</TableHead>
                   <TableHead>Due</TableHead>
                   <TableHead>Consultant</TableHead>
@@ -472,7 +486,14 @@ export function CasesPage() {
                       </TableCell>
                       <TableCell>
                         <div>{item.serviceName}</div>
-                        <div className="text-xs text-muted-foreground">Tax year {item.taxYear}</div>
+                        {item.openedAutomatically && (
+                          <Badge variant="outline" title="Opened by the monthly sales tax job">
+                            Automatic
+                          </Badge>
+                        )}
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        {casePeriodLabel(item.taxYear, item.taxPeriod)}
                       </TableCell>
                       <TableCell>
                         <Badge variant={STATUS_KIND_BADGE[item.status.kind]}>

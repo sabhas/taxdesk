@@ -89,10 +89,47 @@
               <span class="ui">Add contact</span>. Mark exactly one as
               <span class="ui">Primary contact</span>.
             </li>
+            <li>
+              Under <strong>Sales tax registration</strong>, tick
+              <span class="ui">Registered for GST</span> and/or
+              <span class="ui">Registered for PST</span> if the client files monthly returns (see
+              <a href="#sales-tax">Sales tax registration</a>).
+            </li>
             <li>Add notes if useful, then select <span class="ui">Check and create client</span>.</li>
           </ol>
           <p>
             TaxDesk gives the client a code such as <code>CL-00042</code>. Codes are never reused.
+          </p>
+
+          <h2 id="sales-tax">Sales tax registration</h2>
+          <p>
+            Tick a box when the client is registered, and TaxDesk opens their monthly return case
+            for you. On the 1st of each month (shortly after midnight) it opens a case for the
+            month just ended:
+          </p>
+          <ul>
+            <li>
+              <strong>Registered for GST</strong> (Sales Tax): a
+              <em>Sales Tax - STR Original</em> case.
+            </li>
+            <li>
+              <strong>Registered for PST</strong> (Sales Tax on Services): a
+              <em>Sales Tax on Services - PSTR</em> case.
+            </li>
+          </ul>
+          <p>
+            The first case is for the month you tick the box. Tick it on 15 November and the
+            November case opens on 1 December. Open any earlier month by hand from
+            <span class="ui">New case</span>. Unticking the box stops future cases; existing cases
+            stay as they are. The case goes to the client's <strong>Assigned manager</strong> as
+            primary consultant, with no reviewer, and is marked
+            <span class="ui">Opened automatically</span>. No invoice is raised.
+          </p>
+          <p>
+            Registered clients show <span class="ui">GST</span> and <span class="ui">PST</span>
+            badges on the client list and the client page. Use the
+            <span class="ui">Sales tax</span> filter on the client list to see them. Editing the
+            boxes needs the <code>clients.manage</code> permission (Manager and Administrator).
           </p>
 
           <h2 id="duplicates">Duplicate checks</h2>
@@ -283,6 +320,10 @@
             <li>
               <strong>Members</strong> (AOPs) or <strong>AOPs</strong> (individuals), see
               <a href="#aop-members">AOP members</a>
+            </li>
+            <li>
+              <strong>Sales tax registration</strong> in the Summary, and
+              <span class="ui">GST</span>/<span class="ui">PST</span> badges in the heading
             </li>
             <li><strong>Cases</strong>, with <span class="ui">Open case</span> to start a new one for this client</li>
             <li><strong>Invoices</strong>, with <span class="ui">Create invoice</span> (Billing and Administrator)</li>

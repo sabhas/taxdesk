@@ -81,6 +81,8 @@ const taxCase: TaxCase = {
     feeMinor: 1_500_000,
   },
   taxYear: 2026,
+  taxPeriod: null,
+  openedAutomatically: false,
   workflow: {
     templateId: '0198a000-0000-7000-8000-0000000000f1',
     versionId: '0198a000-0000-7000-8000-0000000000f2',

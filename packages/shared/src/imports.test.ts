@@ -80,21 +80,21 @@ describe('parseCsv', () => {
 describe('import contracts', () => {
   it('bound the file size and name', () => {
     const ok = ImportDryRunRequestSchema.safeParse({
-      template: 'clients.v1',
+      template: 'clients.v2',
       fileName: 'clients.csv',
       content: 'a',
     });
     expect(ok.success).toBe(true);
     expect(
       ImportDryRunRequestSchema.safeParse({
-        template: 'clients.v1',
+        template: 'clients.v2',
         fileName: '../etc/passwd',
         content: 'a',
       }).success,
     ).toBe(false);
     expect(
       ImportDryRunRequestSchema.safeParse({
-        template: 'clients.v1',
+        template: 'clients.v2',
         fileName: 'x.csv',
         content: 'x'.repeat(2 * 1024 * 1024 + 1),
       }).success,

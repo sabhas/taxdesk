@@ -234,6 +234,25 @@ staging workflow overrides it with the deployed commit
 (`pnpm deploy:api:staging --var RELEASE_VERSION:$DEPLOY_SHA`), so the running
 staging health response always identifies the verified commit.
 
+### Scheduled job (cron trigger)
+
+The API Worker also has a `scheduled` handler (Epic 10). `packages/api/wrangler.toml`
+declares one cron trigger, `5 19 * * *`, at the top level and in `[env.staging]`
+and `[env.production]`. Cron times are UTC, so it runs daily at 00:05
+`Asia/Karachi`. Each run opens any missing monthly sales tax return case for the
+current period and records itself in `sales_tax_job_runs`; a missed or failed run
+is repaired by the next day's run. `wrangler deploy` registers the trigger with the
+Worker, so no extra step is needed. To run it locally:
+
+```bash
+pnpm exec wrangler dev --config packages/api/wrangler.toml --test-scheduled
+curl "http://localhost:8787/__scheduled?cron=5+19+*+*+*"
+```
+
+Check runs on the Firm settings page (Monthly sales tax returns) or in the
+`sales_tax_job_run` audit events. The page warns when no run has succeeded for 48
+hours; an administrator can press **Run now** to recover.
+
 ### Web application (Cloudflare Pages)
 
 The Pages Function at `packages/web/functions/[[path]].ts` proxies same-origin

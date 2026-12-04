@@ -18,6 +18,7 @@ import {
 import { PageHeader } from '../components/layout/PageHeader.js';
 import { toErrorNotice } from './error-notice.js';
 import { FirmLogoCard } from './FirmLogoCard.js';
+import { SalesTaxSettingsCard } from './SalesTaxSettingsCard.js';
 
 const MIB = 1024 * 1024;
 const COMMON_TIMEZONES = ['Asia/Karachi', 'UTC', 'Asia/Dubai', 'Europe/London', 'America/New_York'];
@@ -285,6 +286,7 @@ export function FirmSettingsPage() {
           setSettings(updated);
         }}
       />
+      <SalesTaxSettingsCard canManage={canManage} />
     </section>
   );
 }

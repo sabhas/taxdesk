@@ -32,6 +32,8 @@ const FIELDS = [
   'duplicateCasePolicy',
   'categoryId',
   'workflowTemplateId',
+  'filingFrequency',
+  'monthlyDueDay',
 ] as const satisfies readonly (keyof ServiceTypeChanges)[];
 
 export function serviceTypeNotFound(): AuthError {
@@ -70,6 +72,33 @@ async function mapDuplicateName<T>(work: Promise<T>): Promise<T> {
 
 function fieldError(field: string, message: string): AuthError {
   return new AuthError(400, 'VALIDATION_FAILED', message, { errors: [{ field, message }] });
+}
+
+function assertDueDay(frequency: 'annual' | 'monthly', dueDay: number | null): void {
+  if ((frequency === 'monthly') !== (dueDay !== null)) {
+    throw fieldError(
+      'monthlyDueDay',
+      frequency === 'monthly'
+        ? 'Set the day of the month the return is due.'
+        : 'An annual service has no monthly due day.',
+    );
+  }
+}
+
+function frequencyLocked(): AuthError {
+  return new AuthError(
+    409,
+    'SERVICE_FREQUENCY_LOCKED',
+    'This service already has cases, so it cannot switch between annual and monthly. Create a new service instead.',
+    {
+      errors: [
+        {
+          field: 'filingFrequency',
+          message: 'A service with cases keeps its filing frequency.',
+        },
+      ],
+    },
+  );
 }
 
 function categoryArchived(): AuthError {
@@ -127,6 +156,8 @@ export class ServiceTypeService {
       defaultFeeMinor: record.defaultFeeMinor,
       defaultDeadlineOffsetDays: record.defaultDeadlineOffsetDays,
       duplicateCasePolicy: record.duplicateCasePolicy,
+      filingFrequency: record.filingFrequency,
+      monthlyDueDay: record.monthlyDueDay,
       category: { id: category.id, name: category.name, sortOrder: category.sortOrder },
       workflowTemplate: {
         id: template.id,
@@ -184,6 +215,7 @@ export class ServiceTypeService {
     readonly requestId: string;
   }): Promise<ServiceType> {
     const now = this.dependencies.clock();
+    assertDueDay(input.request.filingFrequency ?? 'annual', input.request.monthlyDueDay ?? null);
     await this.assertTemplate(input.request.workflowTemplateId);
     const record: ServiceTypeRecord = {
       id: newUuidV7(now.getTime()),
@@ -194,6 +226,8 @@ export class ServiceTypeService {
       duplicateCasePolicy: input.request.duplicateCasePolicy,
       categoryId: input.request.categoryId,
       workflowTemplateId: input.request.workflowTemplateId,
+      filingFrequency: input.request.filingFrequency ?? 'annual',
+      monthlyDueDay: input.request.monthlyDueDay ?? null,
       createdBy: input.actor.userId,
       deletedAt: null,
       createdAt: now.toISOString(),
@@ -215,6 +249,8 @@ export class ServiceTypeService {
             defaultFeeMinor: record.defaultFeeMinor,
             categoryId: record.categoryId,
             workflowTemplateId: record.workflowTemplateId,
+            filingFrequency: record.filingFrequency,
+            monthlyDueDay: record.monthlyDueDay,
           },
         });
       }),
@@ -243,15 +279,34 @@ export class ServiceTypeService {
     if (input.request.workflowTemplateId !== current.workflowTemplateId) {
       await this.assertTemplate(input.request.workflowTemplateId);
     }
-    const changes: ServiceTypeChanges = { ...input.request };
+    const { filingFrequency, monthlyDueDay, ...rest } = input.request;
+    const changes: ServiceTypeChanges = {
+      ...rest,
+      filingFrequency: filingFrequency ?? current.filingFrequency,
+      monthlyDueDay:
+        monthlyDueDay !== undefined
+          ? monthlyDueDay
+          : filingFrequency === 'annual'
+            ? null
+            : current.monthlyDueDay,
+    };
+    assertDueDay(changes.filingFrequency, changes.monthlyDueDay);
     const changed = FIELDS.filter((field) => changes[field] !== current[field]);
     if (changed.length === 0) {
       return await this.toDto(current);
+    }
+    const frequencyChanged = changed.includes('filingFrequency');
+    if (frequencyChanged && (await this.repositories.cases.serviceHasCases(current.id))) {
+      throw frequencyLocked();
     }
     const updated = await mapDuplicateName(
       this.dependencies.unitOfWork.run(async (repositories) => {
         if (changes.categoryId !== current.categoryId) {
           await lockActiveCategory(repositories, changes.categoryId);
+        }
+        // Re-checked in the transaction; a database trigger is the backstop.
+        if (frequencyChanged && (await repositories.cases.serviceHasCases(current.id))) {
+          throw frequencyLocked();
         }
         const next = await repositories.serviceTypes.update({
           id: current.id,
@@ -273,6 +328,14 @@ export class ServiceTypeService {
             changedFields: changed.join(','),
             ...(changed.includes('categoryId')
               ? { previousCategoryId: current.categoryId, categoryId: next.categoryId }
+              : {}),
+            ...(frequencyChanged || changed.includes('monthlyDueDay')
+              ? {
+                  previousFilingFrequency: current.filingFrequency,
+                  filingFrequency: next.filingFrequency,
+                  previousMonthlyDueDay: current.monthlyDueDay,
+                  monthlyDueDay: next.monthlyDueDay,
+                }
               : {}),
             ...(changed.includes('workflowTemplateId')
               ? {

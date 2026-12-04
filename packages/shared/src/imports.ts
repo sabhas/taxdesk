@@ -71,10 +71,10 @@ export interface ImportTemplateSpec {
   readonly examples: readonly (readonly string[])[];
 }
 
-const CLIENTS_V1: ImportTemplateSpec = {
-  id: 'clients.v1',
+const CLIENTS_V2: ImportTemplateSpec = {
+  id: 'clients.v2',
   kind: 'clients',
-  version: 1,
+  version: 2,
   title: 'Clients',
   description:
     'Existing clients. Import these first: cases and opening balances refer to clients by client code or by this file’s external reference.',
@@ -167,6 +167,22 @@ const CLIENTS_V1: ImportTemplateSpec = {
       description: 'Internal notes. Never copied into audit history.',
       example: 'Synthetic example row',
     },
+    {
+      name: 'registered_for_gst',
+      required: 'optional',
+      format: 'yes | no (empty means no)',
+      description:
+        'Registered for GST: a Sales Tax return case is opened for the client every month. Re-importing the row sets the flag to this value.',
+      example: 'no',
+    },
+    {
+      name: 'registered_for_pst',
+      required: 'optional',
+      format: 'yes | no (empty means no)',
+      description:
+        'Registered for PST: a Sales Tax on Services return case is opened for the client every month. Re-importing the row sets the flag to this value.',
+      example: 'no',
+    },
   ],
   examples: [
     [
@@ -182,6 +198,8 @@ const CLIENTS_V1: ImportTemplateSpec = {
       '0300 0000001',
       '',
       'Synthetic example row',
+      'no',
+      'no',
     ],
     [
       'LEGACY-C-0002',
@@ -196,14 +214,16 @@ const CLIENTS_V1: ImportTemplateSpec = {
       '',
       '',
       '',
+      'yes',
+      'no',
     ],
   ],
 };
 
-const CASES_V1: ImportTemplateSpec = {
-  id: 'cases.v1',
+const CASES_V2: ImportTemplateSpec = {
+  id: 'cases.v2',
   kind: 'cases',
-  version: 1,
+  version: 2,
   title: 'Active cases',
   description:
     'Open tax cases. Each case follows the service’s workflow (its latest published version).',
@@ -231,10 +251,19 @@ const CASES_V1: ImportTemplateSpec = {
     },
     {
       name: 'tax_year',
-      required: 'always',
+      required: 'conditional',
       format: 'Year, 2000–2100',
-      description: 'An open case for the same client, service, and year is skipped and linked.',
+      description:
+        'Required for an annual service. For a monthly service it may be empty (it comes from tax_period); if given it must match. An open case for the same client, service, and year is skipped and linked.',
       example: '2026',
+    },
+    {
+      name: 'tax_period',
+      required: 'conditional',
+      format: 'Month, YYYY-MM',
+      description:
+        'Required for a monthly service (such as Sales Tax - STR Original) and must be empty for an annual one. An open case for the same client, service, and month is skipped and linked.',
+      example: '',
     },
     {
       name: 'due_date',
@@ -274,8 +303,30 @@ const CASES_V1: ImportTemplateSpec = {
     },
   ],
   examples: [
-    ['LEGACY-T-0001', 'LEGACY-C-0001', 'Income tax return', '2026', '2026-09-30', '', '', '', ''],
-    ['LEGACY-T-0002', 'CL-00002', 'Income tax return', '2026', '', '', '', '', 'Synthetic row'],
+    [
+      'LEGACY-T-0001',
+      'LEGACY-C-0001',
+      'Income Tax - ITR Original',
+      '2026',
+      '',
+      '2026-09-30',
+      '',
+      '',
+      '',
+      '',
+    ],
+    [
+      'LEGACY-T-0002',
+      'LEGACY-C-0002',
+      'Sales Tax - STR Original',
+      '',
+      '2026-11',
+      '2026-12-18',
+      '',
+      '',
+      '',
+      'Synthetic row',
+    ],
   ],
 };
 
@@ -343,15 +394,28 @@ const OPENING_BALANCES_V1: ImportTemplateSpec = {
   ],
 };
 
+/**
+ * The current template of each kind. Version 2 of the client and case
+ * templates added sales tax registration and the monthly tax period (Epic 10).
+ */
 export const IMPORT_TEMPLATES: readonly ImportTemplateSpec[] = [
-  CLIENTS_V1,
-  CASES_V1,
+  CLIENTS_V2,
+  CASES_V2,
   OPENING_BALANCES_V1,
 ];
 
-export const IMPORT_TEMPLATE_IDS = ['clients.v1', 'cases.v1', 'opening_balances.v1'] as const;
+export const IMPORT_TEMPLATE_IDS = ['clients.v2', 'cases.v2', 'opening_balances.v1'] as const;
 export const ImportTemplateIdSchema = z.enum(IMPORT_TEMPLATE_IDS);
 export type ImportTemplateId = z.infer<typeof ImportTemplateIdSchema>;
+
+/** The current template for a kind of import. */
+export function importTemplateForKind(kind: ImportKind): ImportTemplateSpec {
+  const template = IMPORT_TEMPLATES.find((candidate) => candidate.kind === kind);
+  if (template === undefined) {
+    throw new Error(`No import template for ${kind}.`);
+  }
+  return template;
+}
 
 export function importTemplate(id: ImportTemplateId): ImportTemplateSpec {
   const template = IMPORT_TEMPLATES.find((candidate) => candidate.id === id);
@@ -572,12 +636,15 @@ export const IMPORT_REASON_MESSAGES = {
   STATUS_NOT_FOUND: 'The workflow has no open status with this key.',
   USER_NOT_FOUND: 'No active staff member with this username can take this role.',
   SAME_REVIEWER: 'The reviewer must differ from the primary consultant.',
+  PERIOD_REQUIRED: 'The service is filed monthly: give the month in tax_period (YYYY-MM).',
+  PERIOD_NOT_ALLOWED: 'The service is filed annually: leave tax_period empty.',
+  PERIOD_YEAR_MISMATCH: 'The tax year does not contain this month (tax years run July to June).',
   // Duplicates and existing records
   ALREADY_IMPORTED: 'This external reference was already imported; nothing changes.',
   UPDATES_EXISTING: 'This external reference was already imported; the changed fields update it.',
   EXISTING_CLIENT: 'A client with the same CNIC or NTN already exists; the row links to it.',
   EXISTING_CASE:
-    'An open case for this client, service, and tax year already exists; the row links to it.',
+    'An open case for this client, service, and tax year (or month) already exists; the row links to it.',
   IDENTIFIER_CHANGED:
     'The CNIC, NTN, or type differs from the client this reference was imported as.',
   IDENTIFIER_IN_USE: 'The CNIC or NTN belongs to a different client than this reference.',

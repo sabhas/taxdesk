@@ -10,7 +10,7 @@ import { ErrorAlert, LoadingMessage, type ErrorNotice } from '../../components/f
 import { CASE_READ_PERMISSIONS, casePath, newCasePath } from '../../routes.js';
 import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
-import { STATUS_KIND_BADGE, formatDate } from './case-format.js';
+import { STATUS_KIND_BADGE, casePeriodLabel, formatDate } from './case-format.js';
 
 /** A client's open and closed (not archived) cases, with a shortcut to open one. */
 export function ClientCasesCard({ clientId, archived }: { clientId: string; archived: boolean }) {
@@ -76,7 +76,7 @@ export function ClientCasesCard({ clientId, archived }: { clientId: string; arch
                     {item.caseCode}
                   </Link>{' '}
                   <span className="text-sm">
-                    {item.serviceName}, tax year {item.taxYear}
+                    {item.serviceName}, {casePeriodLabel(item.taxYear, item.taxPeriod)}
                   </span>
                 </span>
                 <span className="flex items-center gap-2 text-sm text-muted-foreground">

@@ -39,6 +39,12 @@ APP_PUBLIC_URL = "http://localhost:5173"
 # ONEDRIVE_AUTHORITY = "consumers"
 # DOCUMENT_MAX_UPLOAD_BYTES = "262144000"
 
+# Monthly sales tax returns (Epic 10): the job runs daily at 00:05 Asia/Karachi
+# (19:05 UTC the day before) and opens any missing return case for the current
+# period, so a failed run is repaired by the next day's run. Cron times are UTC.
+[triggers]
+crons = ["5 19 * * *"]
+
 # `localConnectionString` is used only by `wrangler dev`; it is ignored on
 # deploy. Point it at the dedicated development database (or a local Postgres).
 # Override it without editing this file by exporting
@@ -50,6 +56,9 @@ localConnectionString = "postgres://taxdesk:taxdesk@localhost:5432/taxdesk_devel
 
 [env.staging]
 name = "taxdesk-api-staging"
+
+[env.staging.triggers]
+crons = ["5 19 * * *"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
@@ -64,6 +73,9 @@ id = "2c20141d82af41759636c76e43c0da4c"
 
 [env.production]
 name = "taxdesk-api-production"
+
+[env.production.triggers]
+crons = ["5 19 * * *"]
 
 [env.production.vars]
 ENVIRONMENT = "production"

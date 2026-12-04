@@ -447,6 +447,7 @@ describe('TD-511 billable cases and the duplicate-billing warning', () => {
         caseCode: memberCase['caseCode'],
         serviceName: memberCase['service']['name'],
         taxYear: 2026,
+        taxPeriod: null,
         description: `${memberCase['service']['name'] as string} (tax year 2026)`,
         unitAmountMinor: 1_500_000,
         otherInvoices: [],

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { ClientCodeSchema } from './client.js';
 import { UuidSchema, UuidV7Schema } from './id.js';
 import { MinorAmountSchema } from './service-type.js';
+import { TaxPeriodSchema } from './tax-period.js';
 import {
   WorkflowKeySchema,
   WorkflowStatusDefinitionSchema,
@@ -111,7 +112,13 @@ export const CaseCreateRequestSchema = z
   .object({
     clientId: UuidV7Schema,
     serviceTypeId: UuidV7Schema,
-    taxYear: TaxYearSchema,
+    /**
+     * Required for an annual service. For a monthly service it may be omitted:
+     * the tax year is derived from `taxPeriod`, and a different value is refused.
+     */
+    taxYear: TaxYearSchema.optional(),
+    /** `YYYY-MM`. Required for a monthly service and refused for an annual one (Epic 10). */
+    taxPeriod: TaxPeriodSchema.optional(),
     dueDate: IsoDateSchema,
     /** `null` places the case in the unassigned queue (requires `cases.assign`). */
     primaryConsultantUserId: UuidV7Schema.nullable(),
@@ -121,7 +128,11 @@ export const CaseCreateRequestSchema = z
     duplicateOverrideReason: CaseDuplicateOverrideReasonSchema.optional(),
   })
   .strict()
-  .refine(reviewerDiffers, differentReviewer);
+  .refine(reviewerDiffers, differentReviewer)
+  .refine((value) => value.taxYear !== undefined || value.taxPeriod !== undefined, {
+    message: 'Choose a tax year, or a month for a monthly service.',
+    path: ['taxYear'],
+  });
 
 export type CaseCreateRequest = z.infer<typeof CaseCreateRequestSchema>;
 export type CaseCreateRequestInput = z.input<typeof CaseCreateRequestSchema>;
@@ -318,6 +329,10 @@ export const TaxCaseSchema = z
       })
       .strict(),
     taxYear: TaxYearSchema,
+    /** `YYYY-MM` for a monthly service's case; `null` for an annual one. */
+    taxPeriod: TaxPeriodSchema.nullable(),
+    /** True when the monthly sales tax job opened the case rather than a person. */
+    openedAutomatically: z.boolean(),
     /** Snapshot of the workflow version the case follows. */
     workflow: z
       .object({
@@ -356,6 +371,8 @@ export const CaseListItemSchema = z
     client: CaseClientRefSchema,
     serviceName: z.string().min(1).max(120),
     taxYear: TaxYearSchema,
+    taxPeriod: TaxPeriodSchema.nullable(),
+    openedAutomatically: z.boolean(),
     status: CaseStatusRefSchema,
     dueDate: IsoDateSchema,
     urgency: CaseUrgencySchema,
@@ -401,6 +418,8 @@ const caseFilterFields = {
   assignee: UuidSchema.optional(),
   reviewer: UuidSchema.optional(),
   taxYear: z.coerce.number().pipe(TaxYearSchema).optional(),
+  /** A month (`YYYY-MM`): only monthly cases for that tax period. */
+  period: TaxPeriodSchema.optional(),
   client: UuidSchema.optional(),
   /** A group head's client ID: cases of the head and its members (TD-207). */
   group: UuidSchema.optional(),

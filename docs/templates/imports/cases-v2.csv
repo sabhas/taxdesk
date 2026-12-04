@@ -1,0 +1,3 @@
+external_ref,client_ref,service,tax_year,tax_period,due_date,status,primary_consultant_username,reviewer_username,notes
+LEGACY-T-0001,LEGACY-C-0001,Income Tax - ITR Original,2026,,2026-09-30,,,,
+LEGACY-T-0002,LEGACY-C-0002,Sales Tax - STR Original,,2026-11,2026-12-18,,,,Synthetic row

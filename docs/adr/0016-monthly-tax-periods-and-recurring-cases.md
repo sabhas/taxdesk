@@ -70,6 +70,26 @@ No environment holds recorded data yet, so there are no existing cases to preser
     has succeeded in 48 hours. An administrator can run the job on demand through
     the same domain service with an `Idempotency-Key`.
 
+## Implementation notes (2026-12-04)
+
+These notes record how the decisions above were built. The decisions are unchanged.
+
+- Decision 5: the database index covers the job's own cases
+  (`tax_cases_automatic_period_key` on client, service, and period where
+  `opened_automatically`). Manual `block` duplicates are refused by the case
+  service under the per-client lock, as annual services already were.
+- Decision 1: the frequency is refused once the service has any case, which is
+  stricter than "active cases" and keeps every period consistent.
+- Decision 6: the mapping is stored in a singleton table, `sales_tax_settings`,
+  with its own version for `If-Match`.
+- Decision 7: the job skips a client when any case for that client, service, and
+  period exists, closed or archived included. Archived clients are skipped and
+  listed in the run.
+- Decision 9: the audit event is the existing `case.created`, with
+  `source: "monthly_job"` and the run ID in its metadata.
+- Decision 10: the "operations screen" is the Monthly sales tax returns card on
+  the Firm settings page. A run is recorded once, when it finishes.
+
 ## Consequences
 
 - Cases now answer "which month" for monthly returns. Annual services are

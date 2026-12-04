@@ -29,7 +29,7 @@
                 <tr><td id="g-aop">AOP</td><td>Association of Persons, for example a partnership firm. A client type that needs an NTN. An AOP lists the individual clients who are its members, each with an optional profit share.</td></tr>
                 <tr><td id="g-audit">Audit history</td><td>The permanent, append-only record of who did what and when. Administrators search it.</td></tr>
                 <tr><td id="g-blind-index">Blind index</td><td>A keyed fingerprint of a CNIC/NTN that lets TaxDesk find exact matches without storing the number in readable form</td></tr>
-                <tr><td id="g-case">Case (TC-…)</td><td>One client's work for one service and tax year</td></tr>
+                <tr><td id="g-case">Case (TC-…)</td><td>One client's work for one service and tax year, or one month for a monthly service</td></tr>
                 <tr><td id="g-checklist">Checklist item</td><td>A step or document a case needs. It can be required, and can need reviewer verification.</td></tr>
                 <tr><td id="g-client">Client (CL-…)</td><td>An individual, AOP, or company the firm serves</td></tr>
                 <tr><td id="g-client-group">Client group</td><td>A group head (itself a client) and the clients linked to it through <strong>Parent client</strong>. One level deep; used to filter clients, cases, and invoices and to total a group's billing.</td></tr>
@@ -40,12 +40,14 @@
                 <tr><td id="g-etag">ETag / version check</td><td>A record's version number. Saving an older version is refused (HTTP 412) so nobody overwrites a colleague's change.</td></tr>
                 <tr><td id="g-external-ref">external_ref</td><td>A record's ID in the old system, used by imports to link rows and make re-imports safe</td></tr>
                 <tr><td id="g-finalize">Finalize</td><td>Turn a draft invoice into a numbered, frozen one</td></tr>
+                <tr><td id="g-gst-pst">GST / PST registration</td><td>Ticks on a client. A GST-registered client gets a Sales Tax return case (STR Original) each month; a PST-registered client gets a Sales Tax on Services case (PSTR).</td></tr>
                 <tr><td id="g-health">/health</td><td>An endpoint reporting only the environment, release version, and request ID</td></tr>
                 <tr><td id="g-hyperdrive">Hyperdrive</td><td>The Cloudflare service that pools the Worker's database connections over TLS</td></tr>
                 <tr><td id="g-idempotency">Idempotency key</td><td>A unique key sent with money, upload, and import commands so a retry never repeats the effect</td></tr>
                 <tr><td id="g-lineage">Lineage CSV</td><td>Import export mapping each source row to the TaxDesk record it created or updated</td></tr>
                 <tr><td id="g-mfa">MFA / TOTP</td><td>Multi-factor authentication with time-based six-digit codes from an authenticator app</td></tr>
                 <tr><td id="g-minor-units">Minor units</td><td>Money stored as whole paisa (PKR × 100) to avoid rounding errors</td></tr>
+                <tr><td id="g-monthly-job">Monthly job</td><td>Runs daily at 00:05 and opens each registered client's return case for the month just ended, never twice. Shown on Firm settings with Run now.</td></tr>
                 <tr><td id="g-ntn">NTN</td><td>National Tax Number: required for AOP and company clients, optional for individuals. Always masked.</td></tr>
                 <tr><td id="g-operator">Operator</td><td>A person with deployment access (Cloudflare, database, GitHub). Not an app role.</td></tr>
                 <tr><td id="g-pitr">PITR</td><td>Point-in-time recovery: the database provider's ability to restore to any moment</td></tr>
@@ -60,6 +62,7 @@
                 <tr><td id="g-service">Service</td><td>Something the firm sells, with a default fee and deadline, in one category, with one workflow that its new cases follow</td></tr>
                 <tr><td id="g-service-category">Service category</td><td>A group of services, such as Income Tax or Sales Tax. Archived only when it has no active services.</td></tr>
                 <tr><td id="g-sprint-review">Sprint Review</td><td>The meeting where stories are demonstrated on staging and accepted</td></tr>
+                <tr><td id="g-tax-period">Tax period</td><td>The month a monthly return covers, such as Nov 2026. Its tax year is the July–June year containing it (Nov 2026 is tax year 2027).</td></tr>
                 <tr><td id="g-turnstile">Turnstile</td><td>Cloudflare's "are you human" check, shown after repeated failed sign-ins</td></tr>
                 <tr><td id="g-uat">UAT</td><td>User acceptance testing: checking the software does what the firm needs</td></tr>
                 <tr><td id="g-void">Void</td><td>Permanently cancel an invoice that has no net payments. It stays visible.</td></tr>

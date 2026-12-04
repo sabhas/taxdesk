@@ -25,6 +25,8 @@ export interface ClientListParameters {
   /** A group head's client ID: the head and its members (TD-207). */
   readonly group?: string;
   readonly grouping?: 'heads' | 'eligible_parents';
+  /** Only clients registered for GST or PST (Epic 10). */
+  readonly registration?: 'gst' | 'pst';
   readonly limit?: number;
   readonly cursor?: string | null;
 }
@@ -48,6 +50,7 @@ export async function listClients(
   if (input.state !== undefined) parameters.set('state', input.state);
   if (input.group !== undefined) parameters.set('group', input.group);
   if (input.grouping !== undefined) parameters.set('grouping', input.grouping);
+  if (input.registration !== undefined) parameters.set('registration', input.registration);
   parameters.set('limit', String(input.limit ?? 25));
   if (input.cursor !== undefined && input.cursor !== null) parameters.set('cursor', input.cursor);
   return await apiRequest(`/api/v1/clients?${parameters.toString()}`, ClientListSchema, {

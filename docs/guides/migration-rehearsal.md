@@ -28,7 +28,7 @@ pnpm ops:sample-import --out ./rehearsal --clients 800 --seed 7 \
   --service "Income tax return" --tax-year 2026 --as-of 2026-06-30 --with-exceptions
 ```
 
-This writes `clients-v1.csv`, `cases-v1.csv`, `opening_balances-v1.csv`, and
+This writes `clients-v2.csv`, `cases-v2.csv`, `opening_balances-v1.csv`, and
 `source-totals.json` (the source-side counts and total). Values are generated:
 CNICs use the `00000` region and emails use `example.test`. With
 `--with-exceptions` the clients file also contains three rows the dry run must
