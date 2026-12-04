@@ -61,3 +61,5 @@ Domain services own business rules. Route handlers coordinate request validation
 - Do not load real client data before TD-709 restore rehearsal and TD-710 security review pass.
 
 Epic 9 (basic bookkeeping, TD-901–TD-910, 35 points) was added on 2026-12-04. It is unscheduled and was approved by the Product Owner on 2026-12-04; it is implemented locally (see `status.md`). See the Epic 9 PRD.
+
+Epic 10 (recurring sales tax returns, TD-1001–TD-1010, 32 points) was added on 2026-12-04. It is unscheduled and was approved by the Product Owner on 2026-12-04, with ADR 0016 accepted. See the Epic 10 PRD.
