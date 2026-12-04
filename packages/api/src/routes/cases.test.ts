@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return -- route tests navigate untyped JSON response bodies */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import {
   STARTER_WORKFLOW_DEFINITION,
@@ -928,6 +928,62 @@ describe('creating a tax case (TD-304)', () => {
     });
     expect(history.data['entries']).toHaveLength(1);
     expect(history.data['entries'][0]).toMatchObject({ from: null, to: { key: 'intake' } });
+  });
+
+  it('does not open a case on a client that is closed while the case is being created (TD-209)', async () => {
+    const w = await world();
+    const fixture = await setup(w);
+    const clientId = fixture.client['id'] as string;
+    const lock = w.harness.repositories.cases.lockClientForCaseCreation.bind(
+      w.harness.repositories.cases,
+    );
+    // The case request has already read an active client when this close commits.
+    vi.spyOn(w.harness.repositories.cases, 'lockClientForCaseCreation').mockImplementationOnce(
+      async (id) => {
+        const closed = await w.call(`/api/v1/clients/${clientId}/archive`, {
+          as: 'manager',
+          method: 'POST',
+          ifMatch: fixture.client['version'],
+          body: { closedOn: '2026-06-01', closingRemarks: 'Client left the firm.' },
+        });
+        expect(closed.status, JSON.stringify(closed.data)).toBe(200);
+        await lock(id);
+      },
+    );
+    const result = await w.call('/api/v1/cases', {
+      as: 'manager',
+      method: 'POST',
+      body: caseBody(w, fixture),
+    });
+    expect(result.status).toBe(409);
+    expect(result.data['code']).toBe('CLIENT_ARCHIVED');
+    expect(await w.harness.repositories.cases.countOpenForClient(clientId)).toBe(0);
+  });
+
+  it('refuses to close a client while a case is open and allows it once the case is cancelled (TD-209)', async () => {
+    const w = await world();
+    const fixture = await setup(w);
+    const taxCase = await openCase(w, fixture);
+    const clientId = fixture.client['id'] as string;
+    const close = async () =>
+      await w.call(`/api/v1/clients/${clientId}/archive`, {
+        as: 'manager',
+        method: 'POST',
+        ifMatch: fixture.client['version'],
+        body: { closedOn: '2026-06-01', closingRemarks: 'Client left the firm.' },
+      });
+    const blocked = await close();
+    expect(blocked.status).toBe(409);
+    expect(blocked.data['code']).toBe('CLIENT_HAS_OPEN_CASES');
+    expect(blocked.data['detail']).toContain('1 open case.');
+    const cancelled = await w.call(`/api/v1/cases/${taxCase['id'] as string}/transitions`, {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: taxCase['version'],
+      body: { toStatus: 'cancelled', note: '' },
+    });
+    expect(cancelled.status, JSON.stringify(cancelled.data)).toBe(200);
+    expect((await close()).status).toBe(200);
   });
 
   it('warns on a duplicate active case and accepts an audited override', async () => {

@@ -54,6 +54,13 @@
             <code>tax_year</code> empty and TaxDesk derives it. An annual service needs
             <code>tax_year</code> and an empty <code>tax_period</code>.
           </p>
+          <p>
+            Import does not carry the onboarding date, onboarding remarks, or closing details. A
+            client created by import gets today's date as its
+            <strong>Onboarding date</strong>; open the client and edit it if the client joined
+            earlier. Re-importing an existing client leaves its onboarding and closing details
+            alone. Closed clients are skipped when cases are imported.
+          </p>
 
           <h3 id="file-rules">File rules</h3>
           <ul>

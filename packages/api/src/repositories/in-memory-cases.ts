@@ -404,6 +404,14 @@ export function createInMemoryCaseRepository(
         )
         .sort(compareCaseOrder)
         .map(withClient),
+    countOpenForClient: async (clientId) =>
+      [...state.cases.values()].filter(
+        (record) =>
+          record.clientId === clientId &&
+          record.deletedAt === null &&
+          record.currentStatusKind !== 'completed' &&
+          record.currentStatusKind !== 'cancelled',
+      ).length,
     findForPeriod: async (input) =>
       [...state.cases.values()]
         .filter(

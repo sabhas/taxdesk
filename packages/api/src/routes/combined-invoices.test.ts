@@ -420,6 +420,7 @@ describe('TD-511 combined lines', () => {
     const archived = await w.call(`/api/v1/clients/${second['id'] as string}/archive`, {
       as: 'manager',
       method: 'POST',
+      body: { closedOn: '2026-06-01', closingRemarks: 'Client left the firm.' },
       ifMatch: second['version'],
     });
     expect(archived.status, archived.text).toBe(200);

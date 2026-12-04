@@ -64,6 +64,32 @@ function nullableIso(value: unknown): string | null {
   return value === null || value === undefined ? null : iso(value);
 }
 
+/**
+ * A `date` column as `YYYY-MM-DD`. The driver returns a `Date` at UTC midnight
+ * for a `date` value, so the UTC calendar day is the stored day.
+ */
+function nullableDate(row: SqlRow, key: string): string | null {
+  const value = row[key];
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (value instanceof Date) {
+    return value.toISOString().slice(0, 10);
+  }
+  if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/u.test(value)) {
+    return value.slice(0, 10);
+  }
+  throw new Error(`Expected a date column "${key}".`);
+}
+
+function date(row: SqlRow, key: string): string {
+  const value = nullableDate(row, key);
+  if (value === null) {
+    throw new Error(`Expected a date column "${key}".`);
+  }
+  return value;
+}
+
 function identifier(row: SqlRow, prefix: 'cnic' | 'ntn'): ProtectedIdentifier | null {
   const ciphertext = nullableText(row, `${prefix}_ciphertext`);
   if (ciphertext === null) {
@@ -97,6 +123,10 @@ function mapClient(row: SqlRow): ClientRecord {
     },
     createdBy: nullableText(row, 'created_by'),
     deletedAt: nullableIso(row['deleted_at']),
+    onboardedOn: date(row, 'onboarded_on'),
+    onboardingRemarks: text(row, 'onboarding_remarks'),
+    closedOn: nullableDate(row, 'closed_on'),
+    closingRemarks: nullableText(row, 'closing_remarks'),
     createdAt: iso(row['created_at']),
     updatedAt: iso(row['updated_at']),
     version: integer(row, 'version'),
@@ -248,10 +278,11 @@ export function createPostgresClientRepository(executor: SqlExecutor): ClientRep
              ntn_ciphertext, ntn_blind_index, ntn_masked, identifier_key_version, notes,
              assigned_manager_user_id, created_by, deleted_at, created_at, updated_at, version,
              parent_client_id, registered_for_gst, gst_registered_since, registered_for_pst,
-             pst_registered_since
+             pst_registered_since, onboarded_on, onboarding_remarks, closed_on, closing_remarks
            )
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                   $18, $19, $20, $21, $22, $23::timestamptz IS NOT NULL, $23, $24::timestamptz IS NOT NULL, $24)`,
+                   $18, $19, $20, $21, $22, $23::timestamptz IS NOT NULL, $23, $24::timestamptz IS NOT NULL, $24,
+                   $25, $26, $27, $28)`,
           [
             client.id,
             client.clientCode,
@@ -277,6 +308,10 @@ export function createPostgresClientRepository(executor: SqlExecutor): ClientRep
             client.parentClientId,
             client.salesTax.gstSince,
             client.salesTax.pstSince,
+            client.onboardedOn,
+            client.onboardingRemarks,
+            client.closedOn,
+            client.closingRemarks,
           ],
         );
       });
@@ -357,6 +392,8 @@ export function createPostgresClientRepository(executor: SqlExecutor): ClientRep
                gst_registered_since = $18,
                registered_for_pst = $19::timestamptz IS NOT NULL,
                pst_registered_since = $19,
+               onboarded_on = $20,
+               onboarding_remarks = $21,
                version = version + 1
            WHERE id = $1 AND version = $2
            RETURNING *`,
@@ -380,6 +417,8 @@ export function createPostgresClientRepository(executor: SqlExecutor): ClientRep
             changes.parentClientId,
             changes.salesTax.gstSince,
             changes.salesTax.pstSince,
+            changes.onboardedOn,
+            changes.onboardingRemarks,
           ],
         );
         return rows[0] === undefined ? null : mapClient(rows[0]);
@@ -391,10 +430,18 @@ export function createPostgresClientRepository(executor: SqlExecutor): ClientRep
     setArchived: async (input) => {
       const rows = await executor.query(
         `UPDATE clients
-         SET deleted_at = $3, updated_at = $4, version = version + 1
+         SET deleted_at = $3, closed_on = $5::date, closing_remarks = $6,
+             updated_at = $4, version = version + 1
          WHERE id = $1 AND version = $2
          RETURNING *`,
-        [input.id, input.expectedVersion, input.archivedAt, input.at],
+        [
+          input.id,
+          input.expectedVersion,
+          input.archivedAt,
+          input.at,
+          input.closedOn,
+          input.closingRemarks,
+        ],
       );
       return rows[0] === undefined ? null : mapClient(rows[0]);
     },

@@ -158,7 +158,14 @@ async function archive(w: World, client: Record<string, any>, archived = true): 
   const current = await getClient(w, client['id']);
   const result = await w.call(
     `/api/v1/clients/${client['id'] as string}/${archived ? 'archive' : 'restore'}`,
-    { as: 'manager', method: 'POST', ifMatch: current.data['version'] },
+    {
+      as: 'manager',
+      method: 'POST',
+      ifMatch: current.data['version'],
+      body: archived
+        ? { closedOn: '2026-06-01', closingRemarks: 'Client left the firm.' }
+        : { remarks: 'Client came back.' },
+    },
   );
   expect(result.status, result.text).toBe(200);
 }

@@ -355,6 +355,7 @@ describe('TD-207 archive keeps the link', () => {
     const archivedHead = await w.call(`/api/v1/clients/${head['id'] as string}/archive`, {
       as: 'manager',
       method: 'POST',
+      body: { closedOn: '2026-06-01', closingRemarks: 'Client left the firm.' },
       ifMatch: head['version'],
     });
     expect(archivedHead.status).toBe(200);
@@ -383,11 +384,12 @@ describe('TD-207 archive keeps the link', () => {
     const other = await createClient(w);
     const refused = await setParent(w, other, head['id']);
     expect(refused.status).toBe(409);
-    expect(refused.data['detail']).toContain('archived');
+    expect(refused.data['detail']).toContain('closed');
 
     const archivedMember = await w.call(`/api/v1/clients/${member['id'] as string}/archive`, {
       as: 'manager',
       method: 'POST',
+      body: { closedOn: '2026-06-01', closingRemarks: 'Client left the firm.' },
       ifMatch: edited.data['version'],
     });
     expect(archivedMember.status).toBe(200);

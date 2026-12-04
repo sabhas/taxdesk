@@ -3,7 +3,7 @@ title: "Epic 2: Client Management"
 status: in_progress
 version: 1.0
 owners: [product, engineering]
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-04
 related:
   - ../roadmap.md
   - ../../technical/data-model.md
@@ -14,7 +14,7 @@ related:
 
 ## Scope
 
-Deliver the protected client master record: individuals, AOPs (associations of persons), and companies, AOP membership, contacts, assignment, search, duplicate handling, archive, and audit-safe activity.
+Deliver the protected client master record: individuals, AOPs (associations of persons), and companies, AOP membership, contacts, assignment, search, duplicate handling, onboarding details, closing (archive), and audit-safe activity.
 
 **Out of scope:** tax cases, document uploads, client portal, fuzzy AI matching, and CSV import.
 
@@ -63,6 +63,8 @@ Deliver the protected client master record: individuals, AOPs (associations of p
 - [x] Write override decisions to audit history.
 
 ### TD-206 — Archive and activity history — 3 points
+
+_TD-209 renames archiving to **closing** in the product and adds a closing date and remarks. The state, endpoints, and rules below are unchanged._
 
 **User story:** As a manager, I want to archive obsolete records without losing historical accountability.
 
@@ -215,8 +217,48 @@ invoices accept every type unchanged.
   the TD-208 UAT scenarios, a real-browser keyboard and accessibility pass,
   and Sprint Review acceptance (which also moves ADR 0014 from `proposed`).
 
+### TD-209 — Client onboarding details and closing a client — 3 points
+
+**Added 2026-12-04; unscheduled.** The firm wants to record when a client was
+onboarded and any remarks from onboarding, and to close a client it no longer
+manages, with a closing date and remarks. A closed client behaves exactly as an
+archived one does today, so closing reuses the archive state. Decisions are
+recorded in [ADR 0017](../../adr/0017-client-onboarding-and-closing.md).
+
+**User stories:** As staff, I want to record the date a client was onboarded and
+remarks about it, so that the firm knows when the relationship began and on what
+terms. As a manager, I want to close a client that has left the firm, with a
+closing date and remarks, so that the client stops appearing in daily work while
+its history stays complete and the firm remembers why.
+
+- [x] A client has an **onboarding date** and optional **onboarding remarks**. The date is entered by staff (it can be earlier than the day the record is created), defaults to today in the firm timezone (`Asia/Karachi`), and cannot be in the future. The remarks are free text of up to 1,000 characters, separate from Notes. Both are set on the New client form, edited on the Edit client form with the same `If-Match` rule as other fields, and shown on client detail. Changes are audited by field name only (`onboardedOn`, `onboardingRemarks`).
+- [x] Existing clients get an onboarding date equal to the day their record was created in the firm timezone, and empty remarks.
+- [x] Staff with `clients.manage` can **close** a client from its detail page. Closing needs a **closing date** (defaults to today; not in the future; not before the onboarding date) and **closing remarks** (5 to 500 characters, trimmed). Both are required and the dialog says what closing means before the action is taken.
+- [x] Closing is **blocked while the client has open cases** (any case that is not completed, cancelled, or archived) with `409 CLIENT_HAS_OPEN_CASES` and a message naming how many. The check and the close run under the same client lock that case creation takes, so a case cannot be opened in between (case creation rechecks the client after taking that lock). Unpaid invoices do not block closing: the dialog warns staff who can read billing, and invoices, payments, and documents stay readable and payable.
+- [x] A closed client is an archived client: it is hidden from default search and pickers, cannot be edited, receives no new cases or invoices, and is skipped by imports and the monthly sales tax job. Group and AOP links are kept. The product says **Closed** (badge, filter, buttons, activity); the API and database keep `archived`.
+- [x] Staff with `clients.manage` can **reopen** a closed client with a required remark (5 to 500 characters). Reopening clears the closing date and remarks from the record; `onboarding date` is unchanged.
+- [x] Closing writes `client.archived` with the closing date and remarks; reopening writes `client.restored` with the remark and the previous closing date. Client activity shows the closing date and remarks, and the reopening remark, on those entries.
+- [x] Client detail shows Onboarded on and Onboarding remarks, and, for a closed client, Closed on and Closing remarks. The client list shows an Onboarded column and, for closed clients, the closing date, and its status filter reads Active, Closed, and Active and closed. A client archived before this change shows "Not recorded" for the closing date and remarks.
+- [x] The database enforces that closing details exist only on an archived client, that a closing date and remarks are set together, that remarks are not blank, and that the closing date is not before the onboarding date.
+- [x] Closing and reopening need only `clients.manage` (administrator and manager); no role or permission is added.
+- [x] Tests cover the shared contracts (dates, remark lengths), the service and routes (defaults in the firm timezone, backdating, future and invalid dates, `If-Match`, required close and reopen bodies, the closing-date rules, the open-case block, the activity entries, permissions), the PostgreSQL constraints and a real open case, and the web form, list, detail, and dialogs, which pass axe checks.
+- [x] The staff training guide, in-app help, UAT scenarios, data model, and release notes describe onboarding details and closing.
+
+**Later, not in this story:** CSV import columns for onboarding date, onboarding remarks, and closing details (they need a new `clients` template version; until then an imported client is onboarded on the day of the import and no closing details are imported), a fixed list of closing reasons, a report of clients by onboarding or closing date, a history of repeated close and reopen cycles on the record (the audit trail holds it today), and closing a whole client group at once.
+
+**Implementation notes (2026-12-04):**
+
+- Contracts: `ClientDateSchema`, `OnboardingRemarksSchema`, `ClientCloseRequestSchema`, `ClientReopenRequestSchema`, and the `onboardedOn`, `onboardingRemarks`, `closedOn`, `closingRemarks` fields on `Client` (the list item carries `onboardedOn` and `closedOn`); the activity entry carries `closedOn` and `remarks`.
+- Migration `0019_client_onboarding_and_closing.sql`: the four columns, the backfill from `created_at` in the firm timezone, and the three check constraints.
+- Service: `ClientService.closeClient` and `reopenClient` replace `setArchived`; `POST /clients/{id}/archive` takes `{ closedOn, closingRemarks }` and `POST /clients/{id}/restore` takes `{ remarks }`. `CaseRepository.countOpenForClient` is the open-case check.
+- Web: `ClientStateDialog` (close and reopen forms), an Onboarding card on the client form, the detail and list changes above.
+- Tests: the TD-209 blocks in `packages/api/src/routes/clients.test.ts`, `packages/api/src/routes/cases.test.ts` (open-case block and a close landing during case creation), `packages/shared/src/client.test.ts`, `packages/api/src/repositories/postgres.integration.test.ts` (constraints, the migration backfill, an open case, and a close racing a new case), and `packages/web/src/pages/clients/clients.test.tsx`.
+- Server messages that told staff to "Restore" a closed client now say "Reopen".
+- Verified locally with `/verify-story` (2026-12-04, second pass): all criteria met after the case-creation lock recheck, the race and backfill tests, and the Closed wording were added. "Demonstrated on staging" is still open.
+- Remaining for done: migration `0019` in staging, a staging demonstration of the TD-209 UAT scenarios, a real-browser keyboard and accessibility pass of the close and reopen dialogs, and Sprint Review acceptance (which also moves ADR 0017 from `proposed`).
+
 ## Exit criteria
 
-- A client can be created, searched, updated, archived, and restored by authorized users.
+- A client can be created, searched, updated, archived (closed), and restored (reopened) by authorized users.
 - Duplicate and stale-update behavior are tested.
 - CNIC/NTN is encrypted at rest and never appears unmasked in logs.

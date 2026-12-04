@@ -1,23 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router';
-import { Archive, ArchiveRestore, LoaderCircle, Pencil } from 'lucide-react';
+import { Archive, ArchiveRestore, Pencil } from 'lucide-react';
 import type { Client, ClientActivity } from '@taxdesk/shared';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { DocumentTitle } from '@/lib/document-title';
-import { ApiError } from '../../api-client.js';
-import { getClient, listClientActivity, setClientArchived } from '../../client-api.js';
+import type { ApiError } from '../../api-client.js';
+import { getClient, listClientActivity } from '../../client-api.js';
 import {
   EmptyState,
   ErrorAlert,
@@ -34,10 +24,12 @@ import { CASE_READ_PERMISSIONS, ROUTE_PATHS, clientPath, editClientPath } from '
 import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
 import { AopLinksCard } from './AopLinksCard.js';
+import { ClientStateDialog } from './ClientStateDialog.js';
 import {
   ACTIVITY_LABELS,
   CLIENT_FIELD_LABELS,
   CLIENT_TYPE_LABELS,
+  formatDate,
   formatDateTime,
 } from './client-format.js';
 
@@ -77,6 +69,16 @@ function ActivityEntry({ event }: { event: ClientActivity }) {
             .join(' · ')}
         </p>
       )}
+      {event.closedOn !== null && (
+        <p className="mt-1 text-sm">
+          <span className="text-muted-foreground">Closing date:</span> {formatDate(event.closedOn)}
+        </p>
+      )}
+      {event.remarks !== null && (
+        <p className="mt-1 text-sm">
+          <span className="text-muted-foreground">Remarks:</span> {event.remarks}
+        </p>
+      )}
       {event.overrideReason !== null && (
         <p className="mt-1 text-sm">
           <span className="text-muted-foreground">Reason:</span> {event.overrideReason}
@@ -105,7 +107,6 @@ export function ClientDetailPage() {
       : null,
   );
   const [confirmOpen, setConfirmOpen] = useState(false);
-  const [changingState, setChangingState] = useState(false);
   const [loadingActivity, setLoadingActivity] = useState(false);
 
   const load = useCallback(
@@ -135,37 +136,29 @@ export function ClientDetailPage() {
     };
   }, [load]);
 
-  async function changeState(): Promise<void> {
-    if (client === null) {
-      return;
-    }
-    const archiving = client.state === 'active';
-    setChangingState(true);
+  async function stateChanged(updated: Client): Promise<void> {
+    setClient(updated);
+    setConfirmOpen(false);
     setNotice(null);
-    setSuccess(null);
+    setSuccess(updated.state === 'archived' ? 'Client closed.' : 'Client reopened.');
     try {
-      const updated = await setClientArchived(client.id, archiving, client.version);
-      setClient(updated);
-      setSuccess(archiving ? 'Client archived.' : 'Client restored.');
-      const history = await listClientActivity(client.id, { limit: ACTIVITY_PAGE });
+      const history = await listClientActivity(updated.id, { limit: ACTIVITY_PAGE });
       setActivity(history.events);
       setActivityCursor(history.nextCursor);
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'PRECONDITION_FAILED') {
-        setNotice({
-          title: 'This client changed',
-          message:
-            'Someone else updated this client while you were viewing it. The latest version is shown below; review it and try again.',
-          ...(error.requestId === undefined ? {} : { requestId: error.requestId }),
-        });
-        await load();
-      } else {
-        setNotice(toErrorNotice(error, archiving ? 'Could not archive' : 'Could not restore'));
-      }
-    } finally {
-      setChangingState(false);
-      setConfirmOpen(false);
+    } catch {
+      // The state change is saved; the history refreshes on the next load.
     }
+  }
+
+  async function stateConflict(error: ApiError): Promise<void> {
+    setConfirmOpen(false);
+    setNotice({
+      title: 'This client changed',
+      message:
+        'Someone else updated this client while you were viewing it. The latest version is shown below; review it and try again.',
+      ...(error.requestId === undefined ? {} : { requestId: error.requestId }),
+    });
+    await load();
   }
 
   async function loadMoreActivity(): Promise<void> {
@@ -221,7 +214,7 @@ export function ClientDetailPage() {
             <span aria-hidden="true">·</span>
             <span>{CLIENT_TYPE_LABELS[client.type]}</span>
             <Badge variant={archived ? 'secondary' : 'success'}>
-              {archived ? 'Archived' : 'Active'}
+              {archived ? 'Closed' : 'Active'}
             </Badge>
             {client.registeredForGst && (
               <Badge variant="outline" title="Registered for GST (Sales Tax)">
@@ -255,7 +248,7 @@ export function ClientDetailPage() {
                 }}
               >
                 {archived ? <ArchiveRestore aria-hidden="true" /> : <Archive aria-hidden="true" />}
-                {archived ? 'Restore' : 'Archive'}
+                {archived ? 'Reopen' : 'Close client'}
               </Button>
             </>
           ) : undefined
@@ -265,8 +258,16 @@ export function ClientDetailPage() {
       {success !== null && <SuccessNotice>{success}</SuccessNotice>}
       {archived && client.archivedAt !== null && (
         <InfoNotice tone="warning">
-          Archived on {formatDateTime(client.archivedAt)}. Archived clients are hidden from default
-          search and selection lists and cannot be edited until restored.
+          {client.closedOn === null
+            ? `Closed (archived on ${formatDateTime(client.archivedAt)}).`
+            : `Closed on ${formatDate(client.closedOn)}.`}{' '}
+          {client.closingRemarks !== null && (
+            <>
+              <span className="font-medium">Closing remarks:</span> {client.closingRemarks}{' '}
+            </>
+          )}
+          Closed clients are hidden from default search and selection lists and cannot be edited
+          until reopened.
         </InfoNotice>
       )}
 
@@ -293,6 +294,32 @@ export function ClientDetailPage() {
                 <Detail term="Assigned manager">
                   {client.assignedManager?.displayName ?? 'Unassigned'}
                 </Detail>
+                <Detail term="Onboarded on">{formatDate(client.onboardedOn)}</Detail>
+                <Detail term="Onboarding remarks">
+                  {client.onboardingRemarks === '' ? (
+                    <span className="text-muted-foreground">None</span>
+                  ) : (
+                    <span className="whitespace-pre-wrap">{client.onboardingRemarks}</span>
+                  )}
+                </Detail>
+                {archived && (
+                  <>
+                    <Detail term="Closed on">
+                      {client.closedOn === null ? (
+                        <span className="text-muted-foreground">Not recorded</span>
+                      ) : (
+                        formatDate(client.closedOn)
+                      )}
+                    </Detail>
+                    <Detail term="Closing remarks">
+                      {client.closingRemarks === null ? (
+                        <span className="text-muted-foreground">Not recorded</span>
+                      ) : (
+                        <span className="whitespace-pre-wrap">{client.closingRemarks}</span>
+                      )}
+                    </Detail>
+                  </>
+                )}
                 <Detail term="Sales tax registration">
                   {client.registeredForGst || client.registeredForPst
                     ? [
@@ -316,7 +343,7 @@ export function ClientDetailPage() {
                     </span>
                     {client.parentClient.state === 'archived' && (
                       <Badge variant="secondary" className="ml-2">
-                        Archived
+                        Closed
                       </Badge>
                     )}
                   </Detail>
@@ -408,7 +435,7 @@ export function ClientDetailPage() {
                       <span className="font-mono text-xs text-muted-foreground">
                         {member.clientCode}
                       </span>
-                      {member.state === 'archived' && <Badge variant="secondary">Archived</Badge>}
+                      {member.state === 'archived' && <Badge variant="secondary">Closed</Badge>}
                     </li>
                   ))}
                 </ul>
@@ -485,40 +512,13 @@ export function ClientDetailPage() {
         </Card>
       </div>
 
-      <AlertDialog
+      <ClientStateDialog
+        client={client}
         open={confirmOpen}
-        onOpenChange={(open) => {
-          if (!changingState) {
-            setConfirmOpen(open);
-          }
-        }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {archived ? `Restore ${client.displayName}?` : `Archive ${client.displayName}?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              {archived
-                ? 'The client returns to default search and selection lists and can be edited again.'
-                : 'The client is hidden from default search and selection lists and cannot be edited until restored. Its record and activity history are kept.'}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={changingState}>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              type="button"
-              variant={archived ? 'default' : 'destructive'}
-              disabled={changingState}
-              aria-busy={changingState}
-              onClick={() => void changeState()}
-            >
-              {changingState && <LoaderCircle aria-hidden="true" className="animate-spin" />}
-              {archived ? 'Restore client' : 'Archive client'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+        onOpenChange={setConfirmOpen}
+        onChanged={(updated) => void stateChanged(updated)}
+        onConflict={(error) => void stateConflict(error)}
+      />
     </section>
   );
 }

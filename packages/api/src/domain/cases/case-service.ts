@@ -637,7 +637,7 @@ export class CaseService {
       await this.repositories.clients.findById(request.clientId),
     );
     if (client.deletedAt !== null) {
-      throw new AuthError(409, 'CLIENT_ARCHIVED', 'Restore this client before opening a case.');
+      throw new AuthError(409, 'CLIENT_ARCHIVED', 'Reopen this client before opening a case.');
     }
     const service = await this.repositories.serviceTypes.findById(request.serviceTypeId);
     if (service === null) {
@@ -663,6 +663,12 @@ export class CaseService {
 
     const created = await this.dependencies.unitOfWork.run(async (repositories) => {
       await repositories.cases.lockClientForCaseCreation(client.id);
+      // The client was read before this lock; a close that committed in between
+      // must not leave a case on a closed client (TD-209).
+      const locked = await repositories.clients.findById(client.id);
+      if (locked?.deletedAt !== null) {
+        throw new AuthError(409, 'CLIENT_ARCHIVED', 'Reopen this client before opening a case.');
+      }
       const duplicates = await repositories.cases.findActiveDuplicates({
         clientId: client.id,
         serviceTypeId: service.id,

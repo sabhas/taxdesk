@@ -9,9 +9,11 @@ import {
   AopMembersInputSchema,
   CLIENT_TYPES,
   ClientAopLinkSchema,
+  ClientCloseRequestSchema,
   ClientCreateRequestSchema,
   ClientGroupRefSchema,
   ClientListQuerySchema,
+  ClientReopenRequestSchema,
   ClientUpdateRequestSchema,
   formatClientCode,
   formatCnic,
@@ -440,5 +442,80 @@ describe('AOP members (TD-208)', () => {
         shareBasisPoints: null,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe('onboarding and closing contracts (TD-209)', () => {
+  const individual = {
+    type: 'individual',
+    legalName: 'Test Person',
+    cnic: '35202-1234567-1',
+    contacts: [],
+    assignedManagerUserId: null,
+  };
+
+  it('accepts an optional onboarding date and remarks on create and update', () => {
+    expect(ClientCreateRequestSchema.safeParse(individual).success).toBe(true);
+    expect(
+      ClientCreateRequestSchema.safeParse({
+        ...individual,
+        onboardedOn: '2025-02-28',
+        onboardingRemarks: 'Referred by a partner.',
+      }).success,
+    ).toBe(true);
+    const update = { type: 'individual', legalName: 'Test Person', contacts: [], notes: '' };
+    expect(
+      ClientUpdateRequestSchema.safeParse({
+        ...update,
+        assignedManagerUserId: null,
+        onboardedOn: '2025-02-28',
+      }).success,
+    ).toBe(true);
+  });
+
+  it('rejects an onboarding date that is not a real calendar date, and over-long remarks', () => {
+    for (const onboardedOn of ['2025-02-30', '28/02/2025', '2025-2-8', 'today', '']) {
+      expect(
+        ClientCreateRequestSchema.safeParse({ ...individual, onboardedOn }).success,
+        onboardedOn,
+      ).toBe(false);
+    }
+    expect(
+      ClientCreateRequestSchema.safeParse({
+        ...individual,
+        onboardingRemarks: 'x'.repeat(1001),
+      }).success,
+    ).toBe(false);
+  });
+
+  it('requires a closing date and trimmed remarks of 5 to 500 characters', () => {
+    const closedOn = '2025-12-31';
+    expect(
+      ClientCloseRequestSchema.safeParse({ closedOn, closingRemarks: ' Left. ' }).success,
+    ).toBe(true);
+    expect(ClientCloseRequestSchema.parse({ closedOn, closingRemarks: '  Moved away  ' })).toEqual({
+      closedOn,
+      closingRemarks: 'Moved away',
+    });
+    for (const closingRemarks of ['', '    ', 'Left', 'x'.repeat(501)]) {
+      expect(ClientCloseRequestSchema.safeParse({ closedOn, closingRemarks }).success).toBe(false);
+    }
+    expect(ClientCloseRequestSchema.safeParse({ closingRemarks: 'Moved away' }).success).toBe(
+      false,
+    );
+    expect(
+      ClientCloseRequestSchema.safeParse({ closedOn: '2025-13-01', closingRemarks: 'Moved away' })
+        .success,
+    ).toBe(false);
+    expect(
+      ClientCloseRequestSchema.safeParse({ closedOn, closingRemarks: 'Moved away', extra: 1 })
+        .success,
+    ).toBe(false);
+  });
+
+  it('requires a reopening remark', () => {
+    expect(ClientReopenRequestSchema.safeParse({ remarks: 'Came back.' }).success).toBe(true);
+    expect(ClientReopenRequestSchema.safeParse({}).success).toBe(false);
+    expect(ClientReopenRequestSchema.safeParse({ remarks: 'no' }).success).toBe(false);
   });
 });

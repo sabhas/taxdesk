@@ -2,11 +2,13 @@ import { Hono, type Context } from 'hono';
 import {
   ClientActivityListSchema,
   ClientAssigneeListSchema,
+  ClientCloseRequestSchema,
   ClientCreateRequestSchema,
   ClientDuplicateCheckRequestSchema,
   ClientDuplicateCheckResponseSchema,
   ClientListQuerySchema,
   ClientListSchema,
+  ClientReopenRequestSchema,
   ClientSchema,
   ClientUpdateRequestSchema,
   UuidSchema,
@@ -121,28 +123,43 @@ clientRoutes.patch(
   },
 );
 
-for (const [action, archived] of [
-  ['archive', true],
-  ['restore', false],
-] as const) {
-  clientRoutes.post(
-    `/clients/:clientId/${action}`,
-    protect({ access: 'permission', permission: 'clients.manage' }),
-    async (c) => {
-      const clientId = clientIdParam(c);
-      const expectedVersion = requireIfMatch(c);
-      const client = await c.get('dependencies').clientService.setArchived({
-        actor: c.get('actor'),
-        clientId,
-        archived,
-        expectedVersion,
-        requestId: c.get('requestId'),
-      });
-      setEtag(c, client.version);
-      return c.json(ClientSchema.parse(client));
-    },
-  );
-}
+clientRoutes.post(
+  '/clients/:clientId/archive',
+  protect({ access: 'permission', permission: 'clients.manage' }),
+  async (c) => {
+    const clientId = clientIdParam(c);
+    const expectedVersion = requireIfMatch(c);
+    const request = await parseJsonBody(c, ClientCloseRequestSchema);
+    const client = await c.get('dependencies').clientService.closeClient({
+      actor: c.get('actor'),
+      clientId,
+      request,
+      expectedVersion,
+      requestId: c.get('requestId'),
+    });
+    setEtag(c, client.version);
+    return c.json(ClientSchema.parse(client));
+  },
+);
+
+clientRoutes.post(
+  '/clients/:clientId/restore',
+  protect({ access: 'permission', permission: 'clients.manage' }),
+  async (c) => {
+    const clientId = clientIdParam(c);
+    const expectedVersion = requireIfMatch(c);
+    const request = await parseJsonBody(c, ClientReopenRequestSchema);
+    const client = await c.get('dependencies').clientService.reopenClient({
+      actor: c.get('actor'),
+      clientId,
+      request,
+      expectedVersion,
+      requestId: c.get('requestId'),
+    });
+    setEtag(c, client.version);
+    return c.json(ClientSchema.parse(client));
+  },
+);
 
 clientRoutes.get(
   '/clients/:clientId/activity',

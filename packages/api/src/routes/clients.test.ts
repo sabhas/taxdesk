@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Hono } from 'hono';
 import type { RoleKey } from '@taxdesk/shared';
 import { createApp } from '../app.js';
@@ -503,6 +503,7 @@ describe('TD-205 duplicate detection', () => {
     const first = await create(w, individual());
     await call(w.app, `/api/v1/clients/${String(first.data['id'])}/archive`, {
       method: 'POST',
+      body: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
       cookie: w.cookies.manager,
       ifMatch: '"1"',
     });
@@ -609,12 +610,14 @@ describe('TD-206 archive and activity history', () => {
     const id = String(created.data['id']);
     const unguarded = await call(w.app, `/api/v1/clients/${id}/archive`, {
       method: 'POST',
+      body: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
       cookie: w.cookies.manager,
     });
     expect(unguarded.status).toBe(428);
 
     const archived = await call(w.app, `/api/v1/clients/${id}/archive`, {
       method: 'POST',
+      body: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
       cookie: w.cookies.manager,
       ifMatch: '"1"',
     });
@@ -624,6 +627,7 @@ describe('TD-206 archive and activity history', () => {
 
     const again = await call(w.app, `/api/v1/clients/${id}/archive`, {
       method: 'POST',
+      body: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
       cookie: w.cookies.manager,
       ifMatch: '"2"',
     });
@@ -639,6 +643,7 @@ describe('TD-206 archive and activity history', () => {
 
     const restored = await call(w.app, `/api/v1/clients/${id}/restore`, {
       method: 'POST',
+      body: { remarks: 'Client came back.' },
       cookie: w.cookies.administrator,
       ifMatch: '"2"',
     });
@@ -660,6 +665,7 @@ describe('TD-206 archive and activity history', () => {
     await create(w, company());
     await call(w.app, `/api/v1/clients/${String(created.data['id'])}/archive`, {
       method: 'POST',
+      body: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
       cookie: w.cookies.manager,
       ifMatch: '"1"',
     });
@@ -680,6 +686,7 @@ describe('TD-206 archive and activity history', () => {
     for (const role of ['consultant', 'billing', 'read_only'] as const) {
       const result = await call(w.app, `/api/v1/clients/${String(created.data['id'])}/archive`, {
         method: 'POST',
+        body: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
         cookie: w.cookies[role],
         ifMatch: '"1"',
       });
@@ -701,5 +708,221 @@ describe('TD-206 archive and activity history', () => {
     const ids = (result.data['assignees'] as { id: string }[]).map((a) => a.id);
     expect(ids).toHaveLength(5);
     expect(result.text).not.toContain('gone-staff');
+  });
+});
+
+describe('TD-209 onboarding details and closing a client', () => {
+  const closeBody = { closedOn: '2026-01-01', closingRemarks: 'Client moved abroad.' };
+
+  async function close(w: World, id: string, version: string, ...rest: [body?: unknown]) {
+    const body = rest.length === 0 ? closeBody : rest[0];
+    return await call(w.app, `/api/v1/clients/${id}/archive`, {
+      method: 'POST',
+      cookie: w.cookies.manager,
+      ifMatch: version,
+      body,
+    });
+  }
+
+  it('defaults the onboarding date to today in the firm timezone and keeps remarks', async () => {
+    // 20:00 UTC on 31 December is already 1 January in Asia/Karachi.
+    const w = await world({ now: new Date('2025-12-31T20:00:00.000Z') });
+    const created = await create(
+      w,
+      individual({ onboardingRemarks: 'Referred by an existing client.' }),
+    );
+    expect(created.status).toBe(201);
+    expect(created.data['onboardedOn']).toBe('2026-01-01');
+    expect(created.data['onboardingRemarks']).toBe('Referred by an existing client.');
+    expect(created.data['closedOn']).toBeNull();
+    expect(created.data['closingRemarks']).toBeNull();
+
+    const plain = await create(w, company());
+    expect(plain.data['onboardingRemarks']).toBe('');
+  });
+
+  it('accepts a backdated onboarding date and refuses a future or invalid one', async () => {
+    const w = await world();
+    const backdated = await create(w, individual({ onboardedOn: '2024-07-01' }));
+    expect(backdated.status).toBe(201);
+    expect(backdated.data['onboardedOn']).toBe('2024-07-01');
+
+    const future = await create(w, company({ onboardedOn: '2026-01-02' }));
+    expect(future.status).toBe(400);
+    expect(future.data['errors']).toEqual([
+      { field: 'onboardedOn', message: 'The onboarding date cannot be in the future.' },
+    ]);
+
+    const invalid = await create(w, company({ onboardedOn: '2026-02-30' }));
+    expect(invalid.status).toBe(400);
+  });
+
+  it('edits the onboarding date and remarks with If-Match, audited, and keeps them when omitted', async () => {
+    const w = await world();
+    const created = await create(w, individual({ onboardedOn: '2025-03-01' }));
+    const id = String(created.data['id']);
+    const base = { ...individual(), cnic: undefined, notes: 'Synthetic test client.' };
+
+    const kept = await call(w.app, `/api/v1/clients/${id}`, {
+      method: 'PATCH',
+      cookie: w.cookies.manager,
+      ifMatch: '"1"',
+      body: base,
+    });
+    expect(kept.status).toBe(200);
+    expect(kept.data['onboardedOn']).toBe('2025-03-01');
+    expect(kept.data['version']).toBe(1);
+
+    tick?.();
+    const edited = await call(w.app, `/api/v1/clients/${id}`, {
+      method: 'PATCH',
+      cookie: w.cookies.manager,
+      ifMatch: '"1"',
+      body: {
+        ...base,
+        onboardedOn: '2025-02-15',
+        onboardingRemarks: 'Signed the engagement letter.',
+      },
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.data['onboardedOn']).toBe('2025-02-15');
+    expect(edited.data['onboardingRemarks']).toBe('Signed the engagement letter.');
+
+    const stale = await call(w.app, `/api/v1/clients/${id}`, {
+      method: 'PATCH',
+      cookie: w.cookies.manager,
+      ifMatch: '"1"',
+      body: { ...base, onboardingRemarks: 'Late edit.' },
+    });
+    expect(stale.status).toBe(412);
+
+    const future = await call(w.app, `/api/v1/clients/${id}`, {
+      method: 'PATCH',
+      cookie: w.cookies.manager,
+      ifMatch: '"2"',
+      body: { ...base, onboardedOn: '2026-06-01' },
+    });
+    expect(future.status).toBe(400);
+
+    const activity = await call(w.app, `/api/v1/clients/${id}/activity`, {
+      cookie: w.cookies.manager,
+    });
+    const updated = (activity.data['events'] as { action: string; changedFields: string[] }[]).find(
+      (event) => event.action === 'client.updated',
+    );
+    expect(updated?.changedFields).toEqual(['onboardedOn', 'onboardingRemarks']);
+  });
+
+  it('closes a client with a date and remarks, and records both in activity', async () => {
+    const w = await world();
+    const created = await create(w, individual({ onboardedOn: '2025-03-01' }));
+    const id = String(created.data['id']);
+    const closed = await close(w, id, '"1"');
+    expect(closed.status).toBe(200);
+    expect(closed.data['state']).toBe('archived');
+    expect(closed.data['closedOn']).toBe('2026-01-01');
+    expect(closed.data['closingRemarks']).toBe('Client moved abroad.');
+
+    const list = await call(w.app, '/api/v1/clients?state=archived', { cookie: w.cookies.manager });
+    expect((list.data['clients'] as { closedOn: string }[])[0]?.closedOn).toBe('2026-01-01');
+
+    const activity = await call(w.app, `/api/v1/clients/${id}/activity`, {
+      cookie: w.cookies.read_only,
+    });
+    const event = (activity.data['events'] as Record<string, unknown>[]).find(
+      (entry) => entry['action'] === 'client.archived',
+    );
+    expect(event).toMatchObject({ closedOn: '2026-01-01', remarks: 'Client moved abroad.' });
+  });
+
+  it('requires a valid closing date and remarks', async () => {
+    const w = await world();
+    const created = await create(w, individual({ onboardedOn: '2025-03-01' }));
+    const id = String(created.data['id']);
+    for (const body of [
+      undefined,
+      {},
+      { closedOn: '2026-01-01' },
+      { closedOn: '2026-01-01', closingRemarks: '   ' },
+      { closedOn: '2026-01-01', closingRemarks: 'x'.repeat(501) },
+      { closedOn: 'yesterday', closingRemarks: 'Client moved abroad.' },
+    ]) {
+      const result = await close(w, id, '"1"', body);
+      expect(result.status, JSON.stringify(body)).toBe(400);
+    }
+    const future = await close(w, id, '"1"', { ...closeBody, closedOn: '2026-01-02' });
+    expect(future.status).toBe(400);
+    expect(future.data['errors']).toEqual([
+      { field: 'closedOn', message: 'The closing date cannot be in the future.' },
+    ]);
+    const early = await close(w, id, '"1"', { ...closeBody, closedOn: '2025-02-28' });
+    expect(early.status).toBe(400);
+    expect(early.data['errors']).toEqual([
+      { field: 'closedOn', message: 'The closing date cannot be before the onboarding date.' },
+    ]);
+    const stillActive = await call(w.app, `/api/v1/clients/${id}`, { cookie: w.cookies.manager });
+    expect(stillActive.data['state']).toBe('active');
+  });
+
+  it('refuses to close a client with open cases and closes once none are open', async () => {
+    const w = await world();
+    const created = await create(w, individual());
+    const id = String(created.data['id']);
+    const open = vi.spyOn(w.harness.repositories.cases, 'countOpenForClient').mockResolvedValue(2);
+    const blocked = await close(w, id, '"1"');
+    expect(blocked.status).toBe(409);
+    expect(blocked.data['code']).toBe('CLIENT_HAS_OPEN_CASES');
+    expect(blocked.data['detail']).toContain('2 open cases');
+    open.mockResolvedValue(0);
+    const closed = await close(w, id, '"1"');
+    expect(closed.status).toBe(200);
+  });
+
+  it('reopens with a remark, clears the closing details, and keeps the history', async () => {
+    const w = await world();
+    const created = await create(w, individual());
+    const id = String(created.data['id']);
+    await close(w, id, '"1"');
+
+    for (const body of [undefined, {}, { remarks: 'ok' }]) {
+      const rejected = await call(w.app, `/api/v1/clients/${id}/restore`, {
+        method: 'POST',
+        cookie: w.cookies.manager,
+        ifMatch: '"2"',
+        body,
+      });
+      expect(rejected.status, JSON.stringify(body)).toBe(400);
+    }
+    const reopened = await call(w.app, `/api/v1/clients/${id}/restore`, {
+      method: 'POST',
+      cookie: w.cookies.manager,
+      ifMatch: '"2"',
+      body: { remarks: 'Client returned for the new tax year.' },
+    });
+    expect(reopened.status).toBe(200);
+    expect(reopened.data['state']).toBe('active');
+    expect(reopened.data['closedOn']).toBeNull();
+    expect(reopened.data['closingRemarks']).toBeNull();
+    expect(reopened.data['onboardedOn']).toBe(created.data['onboardedOn']);
+
+    const again = await call(w.app, `/api/v1/clients/${id}/restore`, {
+      method: 'POST',
+      cookie: w.cookies.manager,
+      ifMatch: '"3"',
+      body: { remarks: 'Client returned for the new tax year.' },
+    });
+    expect(again.data['code']).toBe('CLIENT_NOT_ARCHIVED');
+
+    const activity = await call(w.app, `/api/v1/clients/${id}/activity`, {
+      cookie: w.cookies.manager,
+    });
+    const events = activity.data['events'] as Record<string, unknown>[];
+    expect(events.find((entry) => entry['action'] === 'client.restored')).toMatchObject({
+      remarks: 'Client returned for the new tax year.',
+    });
+    expect(events.find((entry) => entry['action'] === 'client.archived')).toMatchObject({
+      closedOn: '2026-01-01',
+      remarks: 'Client moved abroad.',
+    });
   });
 });

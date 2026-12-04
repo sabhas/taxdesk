@@ -1,6 +1,7 @@
 import {
   AUDIT_ACTIONS,
   CLIENT_ACTIVITY_ACTIONS,
+  calendarDateIn,
   CLIENT_FIELDS,
   formatClientCode,
   newUuidV7,
@@ -17,6 +18,7 @@ import {
   type ClientActivityList,
   type ClientAopLink,
   type ClientAssignee,
+  type ClientCloseRequest,
   type ClientContact,
   type ClientContactInput,
   type ClientCreateRequest,
@@ -27,6 +29,7 @@ import {
   type ClientList,
   type ClientListItem,
   type ClientListQuery,
+  type ClientReopenRequest,
   type ClientUpdateRequest,
 } from '@taxdesk/shared';
 import type {
@@ -70,6 +73,12 @@ export interface ClientServiceDependencies {
 }
 
 const ENTITY_TYPE = 'client';
+const DEFAULT_TIMEZONE = 'Asia/Karachi';
+
+/** A date field that breaks a rule (TD-209). */
+function dateInvalid(field: string, message: string): AuthError {
+  return new AuthError(400, 'VALIDATION_FAILED', message, { errors: [{ field, message }] });
+}
 
 function stalePrecondition(): AuthError {
   return new AuthError(
@@ -363,9 +372,7 @@ export class ClientService {
       throw groupInvalid('A client cannot be its own parent client.');
     }
     if (parent.deletedAt !== null) {
-      throw groupInvalid(
-        'This client is archived. Restore it before choosing it as a parent client.',
-      );
+      throw groupInvalid('This client is closed. Reopen it before choosing it as a parent client.');
     }
     if (parent.parentClientId !== null) {
       throw groupInvalid(
@@ -433,8 +440,12 @@ export class ClientService {
       aopMemberships,
       registeredForGst: record.salesTax.gstSince !== null,
       registeredForPst: record.salesTax.pstSince !== null,
+      onboardedOn: record.onboardedOn,
+      onboardingRemarks: record.onboardingRemarks,
       state: record.deletedAt === null ? 'active' : 'archived',
       archivedAt: record.deletedAt,
+      closedOn: record.closedOn,
+      closingRemarks: record.closingRemarks,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       version: record.version,
@@ -506,7 +517,7 @@ export class ClientService {
       }
       if (record.deletedAt !== null) {
         throw aopMembersInvalid(
-          `${record.clientCode} is archived. Restore it before adding it as an AOP member.`,
+          `${record.clientCode} is closed. Reopen it before adding it as an AOP member.`,
         );
       }
     }
@@ -657,7 +668,9 @@ export class ClientService {
         memberCount: memberCounts.get(record.id) ?? 0,
         registeredForGst: record.salesTax.gstSince !== null,
         registeredForPst: record.salesTax.pstSince !== null,
+        onboardedOn: record.onboardedOn,
         state: record.deletedAt === null ? 'active' : 'archived',
+        closedOn: record.closedOn,
         updatedAt: record.updatedAt,
       });
     }
@@ -720,6 +733,12 @@ export class ClientService {
     return { blocking: blocking.map(toMatch), warnings: warnings.map(toMatch) };
   }
 
+  /** Today in the firm's timezone, `YYYY-MM-DD`. */
+  private async today(now: Date): Promise<string> {
+    const firm = await this.repositories.firm.get();
+    return calendarDateIn(firm?.timezone ?? DEFAULT_TIMEZONE, now);
+  }
+
   async createClient(input: {
     readonly actor: Actor;
     readonly request: ClientCreateRequest;
@@ -727,6 +746,11 @@ export class ClientService {
   }): Promise<Client> {
     const { actor, request } = input;
     const now = this.dependencies.clock();
+    const today = await this.today(now);
+    const onboardedOn = request.onboardedOn ?? today;
+    if (onboardedOn > today) {
+      throw dateInvalid('onboardedOn', 'The onboarding date cannot be in the future.');
+    }
     await this.assertAssignable(request.assignedManagerUserId);
     const { cnic, ntn } = await this.protectCreateIdentifiers(request);
     const { blocking, warnings } = await this.findDuplicates(request, cnic, ntn);
@@ -786,6 +810,10 @@ export class ClientService {
           },
           createdBy: actor.userId,
           deletedAt: null,
+          onboardedOn,
+          onboardingRemarks: request.onboardingRemarks ?? '',
+          closedOn: null,
+          closingRemarks: null,
           createdAt: now.toISOString(),
           updatedAt: now.toISOString(),
           version: 1,
@@ -804,6 +832,7 @@ export class ClientService {
             ntnMasked: ntn?.masked ?? null,
             registeredForGst: request.registeredForGst === true,
             registeredForPst: request.registeredForPst === true,
+            onboardedOn,
           },
         });
         if (warnings.length > 0 && overrideReason !== undefined) {
@@ -855,7 +884,7 @@ export class ClientService {
       throw stalePrecondition();
     }
     if (current.deletedAt !== null) {
-      throw new AuthError(409, 'CLIENT_ARCHIVED', 'Restore this client before editing it.');
+      throw new AuthError(409, 'CLIENT_ARCHIVED', 'Reopen this client before editing it.');
     }
     if (request.type !== current.type) {
       throw new AuthError(400, 'VALIDATION_FAILED', 'A client type cannot change.', {
@@ -941,6 +970,16 @@ export class ClientService {
     if (request.legalName !== current.legalName) changed.push('legalName');
     if (displayName !== current.displayName) changed.push('displayName');
     if (request.notes !== current.notes) changed.push('notes');
+    // Onboarding details (TD-209): omitted keeps the stored value.
+    const onboardedOn = request.onboardedOn ?? current.onboardedOn;
+    if (onboardedOn !== current.onboardedOn) {
+      if (onboardedOn > (await this.today(now))) {
+        throw dateInvalid('onboardedOn', 'The onboarding date cannot be in the future.');
+      }
+      changed.push('onboardedOn');
+    }
+    const onboardingRemarks = request.onboardingRemarks ?? current.onboardingRemarks;
+    if (onboardingRemarks !== current.onboardingRemarks) changed.push('onboardingRemarks');
     if (request.assignedManagerUserId !== current.assignedManagerUserId) {
       changed.push('assignedManager');
     }
@@ -978,6 +1017,8 @@ export class ClientService {
             ? this.requireProtector().keyVersion
             : current.identifierKeyVersion,
       notes: request.notes,
+      onboardedOn,
+      onboardingRemarks,
       assignedManagerUserId: request.assignedManagerUserId,
       parentClientId,
       salesTax,
@@ -1133,10 +1174,17 @@ export class ClientService {
     });
   }
 
-  async setArchived(input: {
+  /**
+   * Closes a client (TD-209): the firm no longer manages it. A close is an
+   * archive that also records the closing date and remarks, so every rule that
+   * skips archived clients applies. It is refused while the client has open
+   * cases; the check runs under the same lock that case creation takes, so a
+   * case cannot be opened between the check and the close.
+   */
+  async closeClient(input: {
     readonly actor: Actor;
     readonly clientId: string;
-    readonly archived: boolean;
+    readonly request: ClientCloseRequest;
     readonly expectedVersion: number;
     readonly requestId: string;
   }): Promise<Client> {
@@ -1148,16 +1196,31 @@ export class ClientService {
     if (current.version !== input.expectedVersion) {
       throw stalePrecondition();
     }
-    if (input.archived && current.deletedAt !== null) {
-      throw new AuthError(409, 'CLIENT_ARCHIVED', 'This client is already archived.');
+    if (current.deletedAt !== null) {
+      throw new AuthError(409, 'CLIENT_ARCHIVED', 'This client is already closed.');
     }
-    if (!input.archived && current.deletedAt === null) {
-      throw new AuthError(409, 'CLIENT_NOT_ARCHIVED', 'This client is not archived.');
+    const { closedOn, closingRemarks } = input.request;
+    if (closedOn > (await this.today(now))) {
+      throw dateInvalid('closedOn', 'The closing date cannot be in the future.');
+    }
+    if (closedOn < current.onboardedOn) {
+      throw dateInvalid('closedOn', 'The closing date cannot be before the onboarding date.');
     }
     const updated = await this.dependencies.unitOfWork.run(async (repositories) => {
+      await repositories.cases.lockClientForCaseCreation(current.id);
+      const openCases = await repositories.cases.countOpenForClient(current.id);
+      if (openCases > 0) {
+        throw new AuthError(
+          409,
+          'CLIENT_HAS_OPEN_CASES',
+          `This client has ${String(openCases)} open ${openCases === 1 ? 'case' : 'cases'}. Complete, cancel, or archive ${openCases === 1 ? 'it' : 'them'} before closing the client.`,
+        );
+      }
       const next = await repositories.clients.setArchived({
         id: current.id,
-        archivedAt: input.archived ? now.toISOString() : null,
+        archivedAt: now.toISOString(),
+        closedOn,
+        closingRemarks,
         expectedVersion: input.expectedVersion,
         at: now.toISOString(),
       });
@@ -1166,11 +1229,65 @@ export class ClientService {
       }
       await appendAuditEvent(repositories.audit, now, {
         actorUserId: input.actor.userId,
-        action: input.archived ? AUDIT_ACTIONS.clientArchived : AUDIT_ACTIONS.clientRestored,
+        action: AUDIT_ACTIONS.clientArchived,
         entityType: ENTITY_TYPE,
         entityId: current.id,
         requestId: input.requestId,
-        metadata: { clientCode: current.clientCode },
+        metadata: { clientCode: current.clientCode, closedOn, remarks: closingRemarks },
+      });
+      return next;
+    });
+    return await this.toClient(input.actor, updated);
+  }
+
+  /**
+   * Reopens a closed client (TD-209). The closing details are cleared from the
+   * record; the audit event keeps the closing date and the reopening remark.
+   */
+  async reopenClient(input: {
+    readonly actor: Actor;
+    readonly clientId: string;
+    readonly request: ClientReopenRequest;
+    readonly expectedVersion: number;
+    readonly requestId: string;
+  }): Promise<Client> {
+    const now = this.dependencies.clock();
+    const current = requireAccessibleClient(
+      input.actor,
+      await this.repositories.clients.findById(input.clientId),
+    );
+    if (current.version !== input.expectedVersion) {
+      throw stalePrecondition();
+    }
+    if (current.deletedAt === null) {
+      throw new AuthError(409, 'CLIENT_NOT_ARCHIVED', 'This client is not closed.');
+    }
+    const updated = await this.dependencies.unitOfWork.run(async (repositories) => {
+      const next = await repositories.clients.setArchived({
+        id: current.id,
+        archivedAt: null,
+        closedOn: null,
+        closingRemarks: null,
+        expectedVersion: input.expectedVersion,
+        at: now.toISOString(),
+      });
+      if (next === null) {
+        throw stalePrecondition();
+      }
+      const metadata: Record<string, AuditMetadataValue> = {
+        clientCode: current.clientCode,
+        remarks: input.request.remarks,
+      };
+      if (current.closedOn !== null) {
+        metadata['previousClosedOn'] = current.closedOn;
+      }
+      await appendAuditEvent(repositories.audit, now, {
+        actorUserId: input.actor.userId,
+        action: AUDIT_ACTIONS.clientRestored,
+        entityType: ENTITY_TYPE,
+        entityId: current.id,
+        requestId: input.requestId,
+        metadata,
       });
       return next;
     });
@@ -1231,6 +1348,12 @@ export class ClientService {
         ntnMasked: masked('ntnMasked'),
         overrideReason:
           event.action === AUDIT_ACTIONS.clientDuplicateOverride ? masked('reason') : null,
+        closedOn: event.action === AUDIT_ACTIONS.clientArchived ? masked('closedOn') : null,
+        remarks:
+          event.action === AUDIT_ACTIONS.clientArchived ||
+          event.action === AUDIT_ACTIONS.clientRestored
+            ? masked('remarks')
+            : null,
       });
     }
     return { events, nextCursor: page.nextCursor };

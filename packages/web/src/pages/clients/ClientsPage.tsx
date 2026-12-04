@@ -29,7 +29,12 @@ import { PageHeader } from '../../components/layout/PageHeader.js';
 import { ROUTE_PATHS, clientPath } from '../../routes.js';
 import { useSession } from '../../session/session-context.js';
 import { toErrorNotice } from '../error-notice.js';
-import { CLIENT_TYPE_LABELS, CLIENT_TYPE_OPTION_LABELS, contactSummary } from './client-format.js';
+import {
+  CLIENT_TYPE_LABELS,
+  CLIENT_TYPE_OPTION_LABELS,
+  contactSummary,
+  formatDate,
+} from './client-format.js';
 import { GroupFilterField } from './GroupFilterField.js';
 
 const PAGE_SIZE = 25;
@@ -83,7 +88,7 @@ function GroupCell({ client }: { client: ClientListItem }) {
 /**
  * Client directory. Search and filters live in the URL so a filtered list can
  * be bookmarked and the back button restores it. Filtering, search, and
- * paging all happen on the server; archived clients are hidden by default.
+ * paging all happen on the server; closed (archived) clients are hidden by default.
  */
 export function ClientsPage() {
   const { can } = useSession();
@@ -294,8 +299,8 @@ export function ClientsPage() {
             }}
           >
             <NativeSelectOption value="active">Active</NativeSelectOption>
-            <NativeSelectOption value="archived">Archived</NativeSelectOption>
-            <NativeSelectOption value="all">Active and archived</NativeSelectOption>
+            <NativeSelectOption value="archived">Closed</NativeSelectOption>
+            <NativeSelectOption value="all">Active and closed</NativeSelectOption>
           </NativeSelect>
         </Field>
         <Button type="submit">
@@ -339,6 +344,7 @@ export function ClientsPage() {
                   <TableHead>Primary contact</TableHead>
                   <TableHead>Manager</TableHead>
                   <TableHead>Group</TableHead>
+                  <TableHead>Onboarded</TableHead>
                   <TableHead>Status</TableHead>
                 </TableRow>
               </TableHeader>
@@ -386,10 +392,16 @@ export function ClientsPage() {
                     <TableCell>
                       <GroupCell client={client} />
                     </TableCell>
+                    <TableCell>{formatDate(client.onboardedOn)}</TableCell>
                     <TableCell>
                       <Badge variant={client.state === 'active' ? 'success' : 'secondary'}>
-                        {client.state === 'active' ? 'Active' : 'Archived'}
+                        {client.state === 'active' ? 'Active' : 'Closed'}
                       </Badge>
+                      {client.closedOn !== null && (
+                        <div className="mt-1 text-xs text-muted-foreground">
+                          {formatDate(client.closedOn)}
+                        </div>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

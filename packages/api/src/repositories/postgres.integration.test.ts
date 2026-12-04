@@ -318,9 +318,9 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         executor.query(
           `INSERT INTO clients (id, client_code, client_type, legal_name, display_name,
              normalized_name, normalized_display_name, cnic_ciphertext, cnic_blind_index,
-             cnic_masked, identifier_key_version, created_at, updated_at, version)
+             cnic_masked, identifier_key_version, created_at, updated_at, version, onboarded_on)
            VALUES (gen_random_uuid(), 'CL-99999', 'individual', 'Race', 'Race', 'race', 'race',
-             'v1.x.y', $1, '•••••-••••567-1', 1, now(), now(), 1)`,
+             'v1.x.y', $1, '•••••-••••567-1', 1, now(), now(), 1, '2026-01-01')`,
           [existing[0]?.['cnic_blind_index']],
         ),
       ).rejects.toMatchObject({ code: '23505' });
@@ -404,10 +404,10 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
       ).rejects.toMatchObject({ status: 412 });
 
       tick();
-      const archived = await service.setArchived({
+      const archived = await service.closeClient({
         actor,
         clientId: client!.id,
-        archived: true,
+        request: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
         expectedVersion: 2,
         requestId: 'db-client-archive',
       });
@@ -817,6 +817,162 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         }
       });
     });
+
+    describe('onboarding details and closing (TD-209)', () => {
+      let sequence = 0;
+
+      async function newIndividual(onboardedOn?: string) {
+        const actor = await ownerActor();
+        sequence += 1;
+        tick();
+        return await dependencies.clientService.createClient({
+          actor,
+          requestId: `db-close-${String(sequence)}`,
+          request: {
+            type: 'individual',
+            legalName: `Closing Person ${String(sequence)}`,
+            cnic: `71101-${String(7_000_000 + sequence)}-4`,
+            contacts: [],
+            assignedManagerUserId: null,
+            ...(onboardedOn === undefined ? {} : { onboardedOn }),
+          },
+        });
+      }
+
+      it('stores the onboarding date and remarks and reads them back', async () => {
+        const actor = await ownerActor();
+        sequence += 1;
+        tick();
+        const created = await dependencies.clientService.createClient({
+          actor,
+          requestId: 'db-onboard',
+          request: {
+            type: 'individual',
+            legalName: 'Onboarded Person',
+            cnic: '71101-7999999-4',
+            contacts: [],
+            assignedManagerUserId: null,
+            onboardedOn: '2025-11-03',
+            onboardingRemarks: 'Referred by an existing client.',
+          },
+        });
+        const read = await dependencies.clientService.getClient(actor, created.id);
+        expect(read.onboardedOn).toBe('2025-11-03');
+        expect(read.onboardingRemarks).toBe('Referred by an existing client.');
+        const today = await newIndividual();
+        expect(today.onboardedOn).toBe('2026-01-01');
+      });
+
+      it('closes with a date and remarks, then reopens and clears them', async () => {
+        const actor = await ownerActor();
+        const client = await newIndividual('2025-05-01');
+        tick();
+        const closed = await dependencies.clientService.closeClient({
+          actor,
+          clientId: client.id,
+          request: { closedOn: '2025-12-31', closingRemarks: 'Wound up the business.' },
+          expectedVersion: client.version,
+          requestId: 'db-close',
+        });
+        expect(closed).toMatchObject({
+          state: 'archived',
+          closedOn: '2025-12-31',
+          closingRemarks: 'Wound up the business.',
+        });
+        const [row] = await executor.query(
+          'SELECT closed_on::text AS closed_on, closing_remarks FROM clients WHERE id = $1',
+          [client.id],
+        );
+        expect(row).toMatchObject({ closed_on: '2025-12-31' });
+        tick();
+        const reopened = await dependencies.clientService.reopenClient({
+          actor,
+          clientId: client.id,
+          request: { remarks: 'The client came back.' },
+          expectedVersion: closed.version,
+          requestId: 'db-reopen',
+        });
+        expect(reopened).toMatchObject({ state: 'active', closedOn: null, closingRemarks: null });
+      });
+
+      it('backfills the onboarding date from the creation date in the firm timezone (migration 0019)', async () => {
+        const migration = await readFile(
+          join(migrationsDirectory, '0019_client_onboarding_and_closing.sql'),
+          'utf8',
+        );
+        const client = await newIndividual('2025-05-01');
+        const archivedBefore = await newIndividual('2025-05-01');
+        const rolledBack = new Error('roll back');
+        await expect(
+          executor.transaction(async (transaction) => {
+            // Recreate the pre-0019 state, then run the migration itself.
+            await transaction.query(
+              `ALTER TABLE clients DROP COLUMN onboarded_on, DROP COLUMN onboarding_remarks,
+                 DROP COLUMN closed_on, DROP COLUMN closing_remarks`,
+            );
+            // 20:00 UTC on 31 December is already 1 January in Asia/Karachi.
+            await transaction.query(
+              "UPDATE clients SET created_at = '2025-12-31T20:00:00Z' WHERE id = $1",
+              [client.id],
+            );
+            await transaction.query('UPDATE clients SET deleted_at = now() WHERE id = $1', [
+              archivedBefore.id,
+            ]);
+            await transaction.query(migration);
+            const [row] = await transaction.query(
+              'SELECT onboarded_on::text AS onboarded_on, onboarding_remarks FROM clients WHERE id = $1',
+              [client.id],
+            );
+            expect(row).toMatchObject({ onboarded_on: '2026-01-01', onboarding_remarks: '' });
+            const [old] = await transaction.query(
+              'SELECT closed_on, closing_remarks FROM clients WHERE id = $1',
+              [archivedBefore.id],
+            );
+            expect(old).toMatchObject({ closed_on: null, closing_remarks: null });
+            throw rolledBack;
+          }),
+        ).rejects.toBe(rolledBack);
+        const [after] = await executor.query(
+          'SELECT onboarded_on::text AS onboarded_on FROM clients WHERE id = $1',
+          [client.id],
+        );
+        expect(after?.['onboarded_on']).toBe('2025-05-01');
+      });
+
+      it('lets the database reject closing details that break an invariant', async () => {
+        const client = await newIndividual('2025-05-01');
+        // Closing details on an active client.
+        await expect(
+          executor.query(
+            "UPDATE clients SET closed_on = '2025-06-01', closing_remarks = 'x' WHERE id = $1",
+            [client.id],
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+        // A date without remarks, and remarks without a date.
+        await expect(
+          executor.query(
+            "UPDATE clients SET deleted_at = now(), closed_on = '2025-06-01' WHERE id = $1",
+            [client.id],
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+        // Closed before onboarded.
+        await expect(
+          executor.query(
+            "UPDATE clients SET deleted_at = now(), closed_on = '2025-04-30', closing_remarks = 'Left.' WHERE id = $1",
+            [client.id],
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+        // Blank remarks.
+        await expect(
+          executor.query(
+            "UPDATE clients SET deleted_at = now(), closed_on = '2025-06-01', closing_remarks = '   ' WHERE id = $1",
+            [client.id],
+          ),
+        ).rejects.toMatchObject({ code: '23514' });
+        // A client archived before the feature has no closing details, and that is allowed.
+        await executor.query('UPDATE clients SET deleted_at = now() WHERE id = $1', [client.id]);
+      });
+    });
   });
 
   describe('tax-case workflow repositories', () => {
@@ -995,6 +1151,80 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
       await expect(
         executor.query("UPDATE tax_cases SET notes = 'x' WHERE id = $1", [taxCase.id]),
       ).rejects.toThrow(/read-only/u);
+    });
+
+    it('refuses to close a client with an open case and closes once it is finished (TD-209)', async () => {
+      const f = await fixture();
+      const taxCase = await openCase(f, 2024);
+      expect(await dependencies.repositories.cases.countOpenForClient(f.client.id)).toBe(1);
+      tick();
+      await expect(
+        dependencies.clientService.closeClient({
+          actor: f.owner,
+          clientId: f.client.id,
+          request: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
+          expectedVersion: f.client.version,
+          requestId: 'db-close-blocked',
+        }),
+      ).rejects.toMatchObject({ status: 409, code: 'CLIENT_HAS_OPEN_CASES' });
+      const stillActive = await dependencies.clientService.getClient(f.owner, f.client.id);
+      expect(stillActive.state).toBe('active');
+
+      // A cancelled case is not open; the client can now be closed.
+      tick();
+      await dependencies.caseService.transitionCase({
+        actor: f.owner,
+        caseId: taxCase.id,
+        request: { toStatus: 'cancelled', note: '' },
+        expectedVersion: taxCase.version,
+        requestId: 'db-close-cancel',
+      });
+      expect(await dependencies.repositories.cases.countOpenForClient(f.client.id)).toBe(0);
+      tick();
+      const closed = await dependencies.clientService.closeClient({
+        actor: f.owner,
+        clientId: f.client.id,
+        request: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
+        expectedVersion: f.client.version,
+        requestId: 'db-close-ok',
+      });
+      expect(closed.state).toBe('archived');
+    });
+
+    it('never leaves an open case on a closed client when a close races a new case (TD-209)', async () => {
+      for (let round = 0; round < 3; round += 1) {
+        const f = await fixture();
+        tick();
+        const [closed, opened] = await Promise.allSettled([
+          dependencies.clientService.closeClient({
+            actor: f.owner,
+            clientId: f.client.id,
+            request: { closedOn: '2026-01-01', closingRemarks: 'Client left the firm.' },
+            expectedVersion: f.client.version,
+            requestId: `db-race-close-${String(round)}`,
+          }),
+          openCase(f, 2020 + round),
+        ]);
+        const client = await dependencies.clientService.getClient(f.owner, f.client.id);
+        const open = await dependencies.repositories.cases.countOpenForClient(f.client.id);
+        // Either the case landed first and the close was refused, or the close
+        // won and the case was refused. Never both.
+        if (client.state === 'archived') {
+          expect(open).toBe(0);
+          expect(closed.status).toBe('fulfilled');
+          expect(opened).toMatchObject({
+            status: 'rejected',
+            reason: { code: 'CLIENT_ARCHIVED' },
+          });
+        } else {
+          expect(open).toBe(1);
+          expect(closed).toMatchObject({
+            status: 'rejected',
+            reason: { code: 'CLIENT_HAS_OPEN_CASES' },
+          });
+          expect(opened.status).toBe('fulfilled');
+        }
+      }
     });
 
     it('rejects direct status updates, history edits, and changes to published versions', async () => {

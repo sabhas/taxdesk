@@ -611,6 +611,7 @@ describe('the monthly job (TD-1006)', () => {
     const archived = await w.call(`/api/v1/clients/${archivedClient['id'] as string}/archive`, {
       as: 'manager',
       method: 'POST',
+      body: { closedOn: '2026-11-15', closingRemarks: 'Client left the firm.' },
       ifMatch: archivedClient['version'],
     });
     expect(archived.status).toBe(200);

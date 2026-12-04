@@ -33,3 +33,4 @@ When implementation begins, create separate ADRs for decisions that change cost,
 | [0014](0014-client-types-and-aop-membership.md) | Client types and AOP membership | proposed |
 | [0015](0015-basic-bookkeeping.md) | Basic bookkeeping | accepted |
 | [0016](0016-monthly-tax-periods-and-recurring-cases.md) | Monthly tax periods and recurring cases | accepted |
+| [0017](0017-client-onboarding-and-closing.md) | Client onboarding details and closing a client | proposed |

@@ -4,6 +4,7 @@ import {
   calculateInvoiceTotals,
   formatCaseCode,
   formatClientCode,
+  calendarDateIn,
   formatInvoiceNumber,
   newUuidV7,
   normalizeClientName,
@@ -75,6 +76,7 @@ async function createClient(
   const { input } = execution;
   const id = newUuidV7(now.getTime());
   const clientCode = formatClientCode(await repositories.clients.nextClientNumber());
+  const firm = await repositories.firm.get();
   const record: ClientRecord = {
     id,
     clientCode,
@@ -96,6 +98,11 @@ async function createClient(
     },
     createdBy: context.actorUserId,
     deletedAt: null,
+    // An imported client is onboarded on the day of the import (TD-209).
+    onboardedOn: calendarDateIn(firm?.timezone ?? 'Asia/Karachi', now),
+    onboardingRemarks: '',
+    closedOn: null,
+    closingRemarks: null,
     createdAt: at,
     updatedAt: at,
     version: 1,
@@ -157,6 +164,8 @@ async function updateClient(
       ntn: client.ntn,
       identifierKeyVersion: client.identifierKeyVersion,
       notes: input.notes,
+      onboardedOn: client.onboardedOn,
+      onboardingRemarks: client.onboardingRemarks,
       assignedManagerUserId: execution.managerUserId,
       // CSV import does not carry a parent client yet (TD-207); keep the link.
       parentClientId: client.parentClientId,

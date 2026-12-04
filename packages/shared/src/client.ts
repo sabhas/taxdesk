@@ -45,7 +45,67 @@ export const CLIENT_LIMITS = {
   searchMax: 100,
   /** Linked individual members per AOP (TD-208). */
   aopMembersMax: 50,
+  /** Free-text remarks recorded when onboarding, closing, or reopening a client (TD-209). */
+  onboardingRemarksMax: 1000,
+  closingRemarksMin: 5,
+  /** Closing and reopening remarks are copied into the audit event, whose values stop at 500. */
+  closingRemarksMax: 500,
 } as const;
+
+/**
+ * A calendar date, `YYYY-MM-DD`, with no time or zone (TD-209). Onboarding and
+ * closing dates are days in the firm's timezone, not instants.
+ */
+export const ClientDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/u, 'Use a date in YYYY-MM-DD form.')
+  .refine((value) => {
+    const parsed = new Date(`${value}T00:00:00Z`);
+    return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+  }, 'Enter a real calendar date.');
+
+export const OnboardingRemarksSchema = z
+  .string()
+  .max(
+    CLIENT_LIMITS.onboardingRemarksMax,
+    `Use at most ${String(CLIENT_LIMITS.onboardingRemarksMax)} characters.`,
+  );
+
+const RemarksSchema = (label: string) =>
+  z
+    .string()
+    .trim()
+    .min(
+      CLIENT_LIMITS.closingRemarksMin,
+      `Enter ${label} of at least ${String(CLIENT_LIMITS.closingRemarksMin)} characters.`,
+    )
+    .max(
+      CLIENT_LIMITS.closingRemarksMax,
+      `Use at most ${String(CLIENT_LIMITS.closingRemarksMax)} characters.`,
+    );
+
+/**
+ * Closing a client (TD-209): the date the firm stopped managing it and why.
+ * The server also checks that the date is not in the future (firm timezone)
+ * and not before the client's onboarding date.
+ */
+export const ClientCloseRequestSchema = z
+  .object({
+    closedOn: ClientDateSchema,
+    closingRemarks: RemarksSchema('closing remarks'),
+  })
+  .strict();
+
+export type ClientCloseRequest = z.infer<typeof ClientCloseRequestSchema>;
+
+/** Reopening a closed client (TD-209) needs a short remark. */
+export const ClientReopenRequestSchema = z
+  .object({
+    remarks: RemarksSchema('a reopening remark'),
+  })
+  .strict();
+
+export type ClientReopenRequest = z.infer<typeof ClientReopenRequestSchema>;
 
 // ---------------------------------------------------------------------------
 // AOP member shares (TD-208)
@@ -335,6 +395,12 @@ const sharedCreateFields = {
   displayName: OptionalDisplayNameSchema,
   contacts: ContactsSchema,
   notes: NotesSchema.optional(),
+  /**
+   * The day the firm took the client on (TD-209). Omitted means today in the
+   * firm's timezone; it cannot be in the future.
+   */
+  onboardedOn: ClientDateSchema.optional(),
+  onboardingRemarks: OnboardingRemarksSchema.optional(),
   assignedManagerUserId: UuidV7Schema.nullable(),
   /** Required to proceed past non-exact duplicate warnings (manager/admin only). */
   duplicateOverrideReason: DuplicateOverrideReasonSchema.optional(),
@@ -382,6 +448,9 @@ const sharedUpdateFields = {
   displayName: OptionalDisplayNameSchema,
   contacts: ContactsSchema,
   notes: NotesSchema,
+  /** Omit to keep the stored onboarding date or remarks (TD-209). */
+  onboardedOn: ClientDateSchema.optional(),
+  onboardingRemarks: OnboardingRemarksSchema.optional(),
   assignedManagerUserId: UuidV7Schema.nullable(),
   /**
    * The client's group head (TD-207): a client ID to set or change it, `null`
@@ -530,8 +599,17 @@ export const ClientSchema = z
     /** Sales tax registration (Epic 10): monthly return cases are opened for each. */
     registeredForGst: z.boolean(),
     registeredForPst: z.boolean(),
+    /** The day the firm took the client on, and any remarks from onboarding (TD-209). */
+    onboardedOn: ClientDateSchema,
+    onboardingRemarks: z.string().max(CLIENT_LIMITS.onboardingRemarksMax),
     state: ClientStateSchema,
     archivedAt: z.iso.datetime().nullable(),
+    /**
+     * Set while the client is closed (archived) after TD-209. Clients archived
+     * earlier stay closed with no date or remarks.
+     */
+    closedOn: ClientDateSchema.nullable(),
+    closingRemarks: z.string().max(CLIENT_LIMITS.closingRemarksMax).nullable(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
     version: z.number().int().positive(),
@@ -557,7 +635,9 @@ export const ClientListItemSchema = z
     memberCount: z.number().int().min(0),
     registeredForGst: z.boolean(),
     registeredForPst: z.boolean(),
+    onboardedOn: ClientDateSchema,
     state: ClientStateSchema,
+    closedOn: ClientDateSchema.nullable(),
     updatedAt: z.iso.datetime(),
   })
   .strict();
@@ -653,6 +733,8 @@ export const CLIENT_FIELDS = [
   'ntn',
   'contacts',
   'notes',
+  'onboardedOn',
+  'onboardingRemarks',
   'assignedManager',
   'registeredForGst',
   'registeredForPst',
@@ -687,6 +769,9 @@ export const ClientActivitySchema = z
     cnicMasked: MaskedIdentifierSchema.nullable(),
     ntnMasked: MaskedIdentifierSchema.nullable(),
     overrideReason: z.string().max(CLIENT_LIMITS.overrideReasonMax).nullable(),
+    /** The closing date and the closing or reopening remarks (TD-209), on those events only. */
+    closedOn: ClientDateSchema.nullable(),
+    remarks: z.string().max(CLIENT_LIMITS.closingRemarksMax).nullable(),
   })
   .strict();
 

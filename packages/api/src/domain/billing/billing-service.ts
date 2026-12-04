@@ -400,7 +400,7 @@ export class BillingService {
       const target: InvoiceTarget = { client, taxCase, lineClients: [], lineCases: [] };
       this.requireManage(actor, target);
       if (client.deletedAt !== null) {
-        throw new AuthError(409, 'CLIENT_ARCHIVED', 'Restore the client before billing them.');
+        throw new AuthError(409, 'CLIENT_ARCHIVED', 'Reopen the client before billing them.');
       }
       if (taxCase !== null && taxCase.deletedAt !== null) {
         throw new AuthError(409, 'CASE_ARCHIVED', 'Restore the case before billing it.');
@@ -543,7 +543,7 @@ export class BillingService {
           409,
           'CLIENT_ARCHIVED',
           `${field}.clientId`,
-          `Restore ${client.clientCode} before billing them.`,
+          `Reopen ${client.clientCode} before billing them.`,
         );
       }
       if (item.caseId === undefined) {

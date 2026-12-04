@@ -320,10 +320,16 @@ export interface ClientRepository {
     readonly at: string;
   }): Promise<ClientRecord | null>;
   replaceContacts(clientId: string, contacts: readonly ClientContactRecord[]): Promise<void>;
-  /** Archives (`archivedAt` set) or restores (`null`); `null` result when stale. */
+  /**
+   * Archives (`archivedAt` set) or restores (`null`); `null` result when stale.
+   * A close records `closedOn` and `closingRemarks` with the archive (TD-209);
+   * a restore clears them.
+   */
   setArchived(input: {
     readonly id: string;
     readonly archivedAt: string | null;
+    readonly closedOn: string | null;
+    readonly closingRemarks: string | null;
     readonly expectedVersion: number;
     readonly at: string;
   }): Promise<ClientRecord | null>;
@@ -500,6 +506,11 @@ export interface CaseRepository {
     readonly serviceTypeId: string;
     readonly taxPeriod: string;
   }): Promise<TaxCaseRecord[]>;
+  /**
+   * How many cases of the client are open: not archived, completed, or
+   * cancelled. A client with open cases cannot be closed (TD-209).
+   */
+  countOpenForClient(clientId: string): Promise<number>;
   /** Whether any case (archived included) uses the service. */
   serviceHasCases(serviceTypeId: string): Promise<boolean>;
   create(

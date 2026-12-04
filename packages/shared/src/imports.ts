@@ -239,7 +239,7 @@ const CASES_V2: ImportTemplateSpec = {
       name: 'client_ref',
       required: 'always',
       format: 'Client code (CL-00001) or a client external_ref already imported',
-      description: 'The client must exist and must not be archived.',
+      description: 'The client must exist and must not be closed.',
       example: 'LEGACY-C-0001',
     },
     {
@@ -349,7 +349,7 @@ const OPENING_BALANCES_V1: ImportTemplateSpec = {
       name: 'client_ref',
       required: 'always',
       format: 'Client code (CL-00001) or a client external_ref already imported',
-      description: 'The client must exist and must not be archived.',
+      description: 'The client must exist and must not be closed.',
       example: 'LEGACY-C-0001',
     },
     {
@@ -629,7 +629,7 @@ export const IMPORT_REASON_MESSAGES = {
   DUPLICATE_IN_FILE: 'Another row in this file has the same value.',
   // References
   CLIENT_NOT_FOUND: 'No client matches this reference.',
-  CLIENT_ARCHIVED: 'The client is archived. Restore it before importing.',
+  CLIENT_ARCHIVED: 'The client is closed. Reopen it before importing.',
   CASE_NOT_FOUND: 'No case matches this reference.',
   CASE_OTHER_CLIENT: 'The case belongs to a different client.',
   SERVICE_NOT_FOUND: 'No active service has this name.',

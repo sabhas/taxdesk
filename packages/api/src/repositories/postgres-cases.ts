@@ -775,6 +775,16 @@ export function createPostgresCaseRepository(executor: SqlExecutor): CaseReposit
       );
       return rows.map(mapCase);
     },
+    countOpenForClient: async (clientId) => {
+      const rows = await executor.query(
+        `SELECT count(*)::int AS value FROM tax_cases
+         WHERE client_id = $1 AND deleted_at IS NULL
+           AND current_status_kind NOT IN ('completed', 'cancelled')`,
+        [clientId],
+      );
+      const value = rows[0]?.['value'];
+      return typeof value === 'number' ? value : 0;
+    },
     findForPeriod: async (input) => {
       const rows = await executor.query(
         `${CASE_SELECT}

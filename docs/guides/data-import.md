@@ -57,10 +57,12 @@ than change an existing one.
 
 ### `clients.v2`
 
+The template has no onboarding or closing columns (TD-209). A client created by import is onboarded on the day of the import, with empty onboarding remarks; re-importing an existing client leaves its onboarding and closing details unchanged. Edit them in the app.
+
 | Column | Required | Format and normalization |
 | --- | --- | --- |
 | `external_ref` | always | See above. Re-importing a reference updates that client instead of creating another. |
-| `client_type` | always | `individual` or `business` (case-insensitive). Cannot change later. |
+| `client_type` | always | `individual`, `aop`, or `company` (case-insensitive). Cannot change later. |
 | `legal_name` | always | Up to 200 characters. |
 | `display_name` | no | Up to 200 characters; defaults to the legal name. |
 | `cnic` | individual | 13 digits, with or without hyphens. Must be empty for a business. Encrypted with a blind index; never stored in plain text. |
@@ -83,7 +85,7 @@ type, CNIC, or NTN (a different value is an `IDENTIFIER_CHANGED` error).
 | Column | Required | Format |
 | --- | --- | --- |
 | `external_ref` | always | A row already imported is skipped. |
-| `client_ref` | always | A client code (`CL-00001`) or a `clients.v2` external reference that was already committed. The client must not be archived. |
+| `client_ref` | always | A client code (`CL-00001`) or a `clients.v2` external reference that was already committed. The client must not be closed. |
 | `service` | always | The name of an active service, case-insensitive. The case follows the service's workflow (its latest published version). |
 | `tax_year` | annual services | 2000–2100. For a monthly service it may be empty; if given it must be the tax year containing `tax_period` (`PERIOD_YEAR_MISMATCH`). |
 | `tax_period` | monthly services | `YYYY-MM`, the month the return covers. Required for a monthly service (`PERIOD_REQUIRED`) and refused for an annual one (`PERIOD_NOT_ALLOWED`). The tax year is derived: July–June, so `2026-11` is tax year 2027. |

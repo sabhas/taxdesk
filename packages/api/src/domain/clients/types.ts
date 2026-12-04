@@ -21,6 +21,15 @@ export interface ClientRecord {
   readonly createdBy: string | null;
   /** Archive timestamp; `null` while the client is active. */
   readonly deletedAt: string | null;
+  /** The day the firm took the client on (`YYYY-MM-DD`, firm timezone) and remarks (TD-209). */
+  readonly onboardedOn: string;
+  readonly onboardingRemarks: string;
+  /**
+   * The day the firm stopped managing the client and why (TD-209). Set only
+   * while archived, and absent for clients archived before the feature.
+   */
+  readonly closedOn: string | null;
+  readonly closingRemarks: string | null;
   readonly createdAt: string;
   readonly updatedAt: string;
   readonly version: number;
@@ -63,6 +72,8 @@ export interface ClientChanges {
   readonly ntn: ProtectedIdentifier | null;
   readonly identifierKeyVersion: number | null;
   readonly notes: string;
+  readonly onboardedOn: string;
+  readonly onboardingRemarks: string;
   readonly assignedManagerUserId: string | null;
   readonly parentClientId: string | null;
   readonly salesTax: SalesTaxRegistrationState;

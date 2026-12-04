@@ -635,7 +635,7 @@ window.TAXDESK_GUIDE_INDEX = [
    ],
    [
     "archive",
-    "Archive and restore"
+    "Close and reopen a client"
    ],
    [
     "tips",

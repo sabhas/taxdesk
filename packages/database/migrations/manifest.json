@@ -72,6 +72,10 @@
     {
       "name": "0018_recurring_sales_tax_returns.sql",
       "checksum": "28aa7aeba19fced4052e8f4e5ce1836ce992f0cfd25ae6be6fd0f9ce0e901bb1"
+    },
+    {
+      "name": "0019_client_onboarding_and_closing.sql",
+      "checksum": "7acf2ff10690dc5669a598222016c0401216623f47b6c56432ee5c3139b1bed8"
     }
   ]
 }

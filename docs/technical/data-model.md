@@ -133,6 +133,38 @@ group table and no group name: a group is named after its head.
 - Existing clients have no parent; no backfill is needed. Combined group
   invoices (TD-511) come in migration `0012` (below).
 
+### Client onboarding and closing (TD-209)
+
+Migration `0019_client_onboarding_and_closing.sql` adds four columns to
+`clients`. See [ADR 0017](../adr/0017-client-onboarding-and-closing.md).
+
+- `onboarded_on` (`date`, required): the day the firm took the client on, in
+  the firm timezone. The migration backfills it from `created_at` in the firm
+  timezone. The API defaults it to today and rejects a future date.
+- `onboarding_remarks` (`text`, default empty, at most 1000 characters).
+- `closed_on` (`date`) and `closing_remarks` (`text`, 1–500 characters after
+  trimming): set only while the client is closed.
+- **Closed is archived.** A client is closed when `deleted_at` is set; closing
+  sets `closed_on` and `closing_remarks` in the same write, reopening clears
+  all three. Clients archived before the migration keep both closing columns
+  `NULL`.
+- Checks: `clients_closing_details_together` (both or neither),
+  `clients_closing_details_need_archive` (only while `deleted_at` is set), and
+  `clients_closed_not_before_onboarded`.
+- The API refuses a close while `tax_cases` holds an open case for the client
+  (`deleted_at IS NULL` and status kind not `completed` or `cancelled`),
+  checked under the same `clients` row lock that case creation takes.
+  `CLIENT_HAS_OPEN_CASES` is `409`. Closing and reopening are
+  `POST /clients/{id}/archive` (`closedOn`, `closingRemarks`) and
+  `POST /clients/{id}/restore` (`remarks`), each guarded by `If-Match`.
+- `client.archived` records `clientCode`, `closedOn`, and `remarks`;
+  `client.restored` records `clientCode`, `remarks`, and `previousClosedOn`.
+  Client activity shows them. An edit of the onboarding date or remarks is a
+  `client.updated` event naming `onboardedOn` and/or `onboardingRemarks`
+  only; creation records `onboardedOn`.
+- CSV import sets `onboarded_on` to the import date for a new client and
+  leaves the onboarding and closing columns of an updated client unchanged.
+
 ### Client types and AOP members (TD-208)
 
 Migration `0015_client_types_and_aop_members.sql` replaces the `business`

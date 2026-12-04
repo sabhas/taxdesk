@@ -22,7 +22,7 @@ function LinkList({ links }: { links: readonly ClientAopLink[] }) {
             {link.displayName}
           </Link>
           <span className="font-mono text-xs text-muted-foreground">{link.clientCode}</span>
-          {link.state === 'archived' && <Badge variant="secondary">Archived</Badge>}
+          {link.state === 'archived' && <Badge variant="secondary">Closed</Badge>}
           <span className="ml-auto text-sm tabular-nums">
             {link.shareBasisPoints === null ? (
               <span className="text-muted-foreground">No share recorded</span>

@@ -45,6 +45,8 @@ TD-311 (service categories and service-owned workflows, 5 points, Epic 3) was ad
 
 TD-208 (client types and AOP membership, 5 points, Epic 2) was added on 2026-12-03. It replaces the `business` client type with AOP and Company and lets an AOP list its individual client members. It is unscheduled and assumes local and staging hold no clients; see the Epic 2 PRD and ADR 0014.
 
+TD-209 (client onboarding details and closing a client, 3 points, Epic 2) was added on 2026-12-04. It records an onboarding date and remarks when a client is onboarded, and lets staff close a client (the firm no longer manages it) with a closing date and remarks, reusing the archive state. It is unscheduled; see the Epic 2 PRD and ADR 0017.
+
 ## Engineering build order
 
 Within every story, build in this order unless the PRD says otherwise:

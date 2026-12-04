@@ -68,8 +68,12 @@ function client(overrides: Partial<Client> = {}): Client {
     aopMemberships: [],
     registeredForGst: false,
     registeredForPst: false,
+    onboardedOn: '2025-04-01',
+    onboardingRemarks: '',
     state: 'active',
     archivedAt: null,
+    closedOn: null,
+    closingRemarks: null,
     createdAt: NOW,
     updatedAt: NOW,
     version: 1,
@@ -92,7 +96,9 @@ function listItem(source: Client): ClientListItem {
     memberCount: source.groupMembers.length,
     registeredForGst: source.registeredForGst,
     registeredForPst: source.registeredForPst,
+    onboardedOn: source.onboardedOn,
     state: source.state,
+    closedOn: source.closedOn,
     updatedAt: source.updatedAt,
   };
 }
@@ -382,7 +388,7 @@ describe('create client (TD-201, TD-202, TD-205)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole('link', { name: /Test Individual \(CL-00001/u }).closest('li'),
-    ).toHaveTextContent('same CNIC (archived)');
+    ).toHaveTextContent('same CNIC (closed)');
     expect(screen.queryByRole('button', { name: 'Create anyway' })).not.toBeInTheDocument();
   });
 
@@ -499,13 +505,26 @@ describe('client detail, archive, and activity (TD-202, TD-206)', () => {
                 cnicMasked: '•••••-••••567-1',
                 ntnMasked: null,
                 overrideReason: null,
+                closedOn: null,
+                remarks: null,
               },
             ],
             nextCursor: null,
           });
         }
         if (r.url === `/api/v1/clients/${CLIENT_ID}/archive` && r.method === 'POST') {
-          current.value = client({ state: 'archived', archivedAt: NOW, version: 2 });
+          const body = r.body as { closedOn: string; closingRemarks: string };
+          current.value = client({
+            state: 'archived',
+            archivedAt: NOW,
+            closedOn: body.closedOn,
+            closingRemarks: body.closingRemarks,
+            version: 2,
+          });
+          return json(current.value);
+        }
+        if (r.url === `/api/v1/clients/${CLIENT_ID}/restore` && r.method === 'POST') {
+          current.value = client({ version: 3 });
           return json(current.value);
         }
         if (r.url === `/api/v1/clients/${CLIENT_ID}`) {
@@ -526,7 +545,7 @@ describe('client detail, archive, and activity (TD-202, TD-206)', () => {
     expect(screen.getAllByText('Manager Person').length).toBeGreaterThan(0);
     expect(screen.getByRole('link', { name: 'one@example.test' })).toBeInTheDocument();
     expect(screen.getByText('Changed: CNIC, Notes')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close client' })).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
     const results = await axe(rendered.container);
     expect(
@@ -534,21 +553,197 @@ describe('client detail, archive, and activity (TD-202, TD-206)', () => {
     ).toEqual([]);
   });
 
-  it('archives only after explicit confirmation, sending the version', async () => {
+  it('shows the onboarding date and remarks', async () => {
+    mockApi(
+      'read_only',
+      detailHandlers({
+        value: client({ onboardedOn: '2025-04-01', onboardingRemarks: 'Referred by a partner.' }),
+      }),
+    );
+    at(`/clients/${CLIENT_ID}`);
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Test Individual', level: 1 });
+    expect(screen.getByText('Onboarded on')).toBeInTheDocument();
+    expect(screen.getByText('Referred by a partner.')).toBeInTheDocument();
+    expect(screen.queryByText('Closed on')).not.toBeInTheDocument();
+  });
+
+  it('closes only after the date and remarks are given, sending the version', async () => {
     const current = { value: client() };
     const recorded = mockApi('manager', detailHandlers(current));
     at(`/clients/${CLIENT_ID}`);
     render(<App />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Archive' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Close client' }));
     const dialog = await screen.findByRole('alertdialog');
-    expect(dialog).toHaveTextContent('hidden from default search');
+    expect(dialog).toHaveTextContent('no longer manages this client');
+    const results = await axe(dialog);
+    expect(
+      results.violations.filter((v) => v.impact === 'serious' || v.impact === 'critical'),
+    ).toEqual([]);
     expect(recorded.some((r) => r.url.endsWith('/archive'))).toBe(false);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Archive client' }));
-    expect(await screen.findByText('Client archived.')).toBeInTheDocument();
+
+    // Remarks are required and nothing is sent without them.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close client' }));
+    expect(await within(dialog).findByText(/at least 5 characters/u)).toBeInTheDocument();
+    expect(recorded.some((r) => r.url.endsWith('/archive'))).toBe(false);
+
+    fireEvent.change(within(dialog).getByLabelText('Closing date'), {
+      target: { value: '2025-12-31' },
+    });
+    fireEvent.change(within(dialog).getByLabelText('Closing remarks'), {
+      target: { value: 'Client moved abroad.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close client' }));
+    expect(await screen.findByText('Client closed.')).toBeInTheDocument();
     const archive = recorded.find((r) => r.url.endsWith('/archive'));
     expect(archive?.headers['If-Match']).toBe('"1"');
-    expect(screen.getByRole('button', { name: 'Restore' })).toBeInTheDocument();
+    expect(archive?.body).toEqual({
+      closedOn: '2025-12-31',
+      closingRemarks: 'Client moved abroad.',
+    });
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(screen.getByText('Closing remarks')).toBeInTheDocument();
+    expect(screen.getAllByText('Client moved abroad.').length).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('shows the server reason when a client with open cases cannot be closed', async () => {
+    const current = { value: client() };
+    mockApi('manager', [
+      (r) =>
+        r.url === `/api/v1/clients/${CLIENT_ID}/archive` && r.method === 'POST'
+          ? problem(
+              409,
+              'CLIENT_HAS_OPEN_CASES',
+              'This client has 2 open cases. Complete, cancel, or archive them before closing the client.',
+            )
+          : undefined,
+      ...detailHandlers(current),
+    ]);
+    at(`/clients/${CLIENT_ID}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close client' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.change(within(dialog).getByLabelText('Closing remarks'), {
+      target: { value: 'Client moved abroad.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close client' }));
+    expect(await within(dialog).findByText(/2 open cases/u)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close client' })).toBeInTheDocument();
+  });
+
+  it('warns about unpaid invoices when closing but does not block it', async () => {
+    const current = { value: client() };
+    const recorded = mockApi('manager', [
+      (r) =>
+        r.url.startsWith('/api/v1/invoices?')
+          ? json({
+              invoices: [
+                {
+                  id: '0198a000-0000-7000-8000-0000000001a0',
+                  invoiceNumber: 'INV-00001',
+                  status: 'finalized',
+                  paymentStatus: 'unpaid',
+                  billingMode: 'individual',
+                  currency: 'PKR',
+                  client: { id: CLIENT_ID, clientCode: 'CL-00001', displayName: 'Test Individual' },
+                  case: null,
+                  issueDate: '2026-01-01',
+                  dueDate: '2026-01-31',
+                  subtotalMinor: 100_000,
+                  discountMinor: 0,
+                  totalMinor: 100_000,
+                  paidMinor: 0,
+                  outstandingMinor: 100_000,
+                  pdfState: 'none',
+                  createdAt: NOW,
+                  updatedAt: NOW,
+                  version: 1,
+                },
+              ],
+              nextCursor: null,
+            })
+          : undefined,
+      ...detailHandlers(current),
+    ]);
+    at(`/clients/${CLIENT_ID}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close client' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(await within(dialog).findByText(/unpaid invoices/u)).toBeInTheDocument();
+    expect(
+      recorded.some((r) => r.url.includes('balance=outstanding') && r.url.includes(CLIENT_ID)),
+    ).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText('Closing remarks'), {
+      target: { value: 'Client moved abroad.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close client' }));
+    expect(await screen.findByText('Client closed.')).toBeInTheDocument();
+  });
+
+  it('shows the conflict notice and reloads when the client changed before it was closed', async () => {
+    const current = { value: client() };
+    mockApi('manager', [
+      (r) =>
+        r.url === `/api/v1/clients/${CLIENT_ID}/archive` && r.method === 'POST'
+          ? problem(412, 'PRECONDITION_FAILED', 'The record changed.')
+          : undefined,
+      ...detailHandlers(current),
+    ]);
+    at(`/clients/${CLIENT_ID}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Close client' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.change(within(dialog).getByLabelText('Closing remarks'), {
+      target: { value: 'Client moved abroad.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close client' }));
+    expect(await screen.findByText('This client changed')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+  });
+
+  it('shows "Not recorded" for a client closed before closing details existed', async () => {
+    mockApi(
+      'read_only',
+      detailHandlers({
+        value: client({ state: 'archived', archivedAt: NOW, closedOn: null, closingRemarks: null }),
+      }),
+    );
+    at(`/clients/${CLIENT_ID}`);
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Test Individual', level: 1 });
+    expect(screen.getByText('Closed on')).toBeInTheDocument();
+    expect(screen.getAllByText('Not recorded').length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reopens a closed client with a remark', async () => {
+    const current = {
+      value: client({
+        state: 'archived',
+        archivedAt: NOW,
+        closedOn: '2025-12-31',
+        closingRemarks: 'Client moved abroad.',
+        version: 2,
+      }),
+    };
+    const recorded = mockApi('manager', detailHandlers(current));
+    at(`/clients/${CLIENT_ID}`);
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+    const dialog = await screen.findByRole('alertdialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reopen client' }));
+    expect(await within(dialog).findByText(/at least 5 characters/u)).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Reopening remark'), {
+      target: { value: 'Client returned.' },
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reopen client' }));
+    expect(await screen.findByText('Client reopened.')).toBeInTheDocument();
+    const restore = recorded.find((r) => r.url.endsWith('/restore'));
+    expect(restore?.headers['If-Match']).toBe('"2"');
+    expect(restore?.body).toEqual({ remarks: 'Client returned.' });
+    expect(screen.getByRole('button', { name: 'Close client' })).toBeInTheDocument();
   });
 
   it('shows the denial without revealing the record', async () => {
@@ -708,6 +903,73 @@ describe('client groups (TD-207)', () => {
     expect(await screen.findByText('Client created.')).toBeInTheDocument();
     const created = recorded.find((r) => r.url === '/api/v1/clients' && r.method === 'POST');
     expect(created?.body).toMatchObject({ parentClientId: HEAD_ID });
+  });
+
+  it('sends the onboarding date and remarks on create and defaults the date to today', async () => {
+    const recorded = mockApi('manager', [
+      (r) =>
+        r.url.startsWith('/api/v1/clients?') ? json({ clients: [], nextCursor: null }) : undefined,
+      (r) =>
+        r.url === '/api/v1/clients/duplicate-check'
+          ? json({ blocking: [], warnings: [] })
+          : undefined,
+      (r) => (r.url === '/api/v1/clients' && r.method === 'POST' ? json(member, 201) : undefined),
+      (r) =>
+        r.url.startsWith(`/api/v1/clients/${MEMBER_ID}`)
+          ? r.url.includes('/activity')
+            ? json({ events: [], nextCursor: null })
+            : json(member)
+          : undefined,
+    ]);
+    at('/clients/new');
+    render(<App />);
+    const date = await screen.findByLabelText('Onboarding date');
+    expect((date as HTMLInputElement).value).toMatch(/^\d{4}-\d{2}-\d{2}$/u);
+    fireEvent.change(date, { target: { value: '2025-03-15' } });
+    fireEvent.change(screen.getByLabelText('Onboarding remarks'), {
+      target: { value: 'Referred by a partner.' },
+    });
+    fireEvent.change(screen.getByLabelText('Legal name (required)'), {
+      target: { value: 'Family Member' },
+    });
+    fireEvent.change(screen.getByLabelText('CNIC (required)'), {
+      target: { value: '42101-7654321-9' },
+    });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Self' } });
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'one@example.test' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Check and create client' }));
+    expect(await screen.findByText('Client created.')).toBeInTheDocument();
+    const created = recorded.find((r) => r.url === '/api/v1/clients' && r.method === 'POST');
+    expect(created?.body).toMatchObject({
+      onboardedOn: '2025-03-15',
+      onboardingRemarks: 'Referred by a partner.',
+    });
+  });
+
+  it('shows the onboarded date and closed status in the list, and filters closed clients', async () => {
+    const closed = client({
+      id: MEMBER_ID,
+      clientCode: 'CL-00011',
+      legalName: 'Former Client',
+      displayName: 'Former Client',
+      state: 'archived',
+      archivedAt: NOW,
+      closedOn: '2025-12-31',
+      closingRemarks: 'Moved abroad.',
+    });
+    const recorded = mockApi('manager', [
+      (r) =>
+        r.url.startsWith('/api/v1/clients?')
+          ? json({ clients: [listItem(closed), listItem(client())], nextCursor: null })
+          : undefined,
+    ]);
+    at('/clients?state=all');
+    render(<App />);
+    expect(await screen.findByRole('link', { name: 'Former Client' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Onboarded' })).toBeInTheDocument();
+    expect(within(screen.getByRole('table')).getByText('Closed')).toBeInTheDocument();
+    expect(screen.getByLabelText('Status')).toHaveTextContent('Active and closed');
+    expect(recorded.some((r) => r.url.includes('state=all'))).toBe(true);
   });
 
   it('sends the parent only when it changes and shows a group rule error on the field', async () => {
@@ -872,7 +1134,7 @@ describe('client types and AOP members (TD-208)', () => {
       'href',
       `/clients/${AOP_ID}`,
     );
-    expect(within(card).getByText('Archived')).toBeInTheDocument();
+    expect(within(card).getByText('Closed')).toBeInTheDocument();
     expect(within(card).queryByRole('button')).not.toBeInTheDocument();
     const results = await axe(rendered.container);
     expect(
@@ -960,12 +1222,12 @@ describe('client types and AOP members (TD-208)', () => {
               title: 'Error',
               status: 409,
               code: 'CLIENT_AOP_MEMBERS_INVALID',
-              detail: 'CL-00021 is archived. Restore it before adding it as an AOP member.',
+              detail: 'CL-00021 is closed. Reopen it before adding it as an AOP member.',
               requestId: 'req-aop',
               errors: [
                 {
                   field: 'members',
-                  message: 'CL-00021 is archived. Restore it before adding it as an AOP member.',
+                  message: 'CL-00021 is closed. Reopen it before adding it as an AOP member.',
                 },
               ],
             }),
@@ -987,6 +1249,6 @@ describe('client types and AOP members (TD-208)', () => {
         'true',
       );
     });
-    expect(screen.getAllByText(/Restore it before adding it/u).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Reopen it before adding it/u).length).toBeGreaterThan(0);
   });
 });

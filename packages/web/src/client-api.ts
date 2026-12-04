@@ -7,10 +7,12 @@ import {
   type Client,
   type ClientActivityList,
   type ClientAssigneeList,
+  type ClientCloseRequest,
   type ClientCreateRequest,
   type ClientDuplicateCheckResponse,
   type ClientList,
   type ClientType,
+  type ClientReopenRequest,
   type ClientUpdateRequest,
 } from '@taxdesk/shared';
 import { apiRequest } from './api-client.js';
@@ -104,13 +106,29 @@ export async function updateClient(
   });
 }
 
-export async function setClientArchived(
+/** Closes a client (TD-209): archives it with the closing date and remarks. */
+export async function closeClient(
   clientId: string,
-  archived: boolean,
+  request: ClientCloseRequest,
   version: number,
 ): Promise<Client> {
-  return await apiRequest(clientPath(clientId, archived ? '/archive' : '/restore'), ClientSchema, {
+  return await apiRequest(clientPath(clientId, '/archive'), ClientSchema, {
     method: 'POST',
+    body: request,
+    ifMatch: version,
+    sessionScoped: true,
+  });
+}
+
+/** Reopens a closed client (TD-209) with a remark. */
+export async function reopenClient(
+  clientId: string,
+  request: ClientReopenRequest,
+  version: number,
+): Promise<Client> {
+  return await apiRequest(clientPath(clientId, '/restore'), ClientSchema, {
+    method: 'POST',
+    body: request,
     ifMatch: version,
     sessionScoped: true,
   });

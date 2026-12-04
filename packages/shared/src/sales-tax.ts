@@ -121,7 +121,7 @@ export const SALES_TAX_JOB_OUTCOME_LABELS: Readonly<Record<SalesTaxJobOutcome, s
   service_not_configured: 'No service chosen for this registration',
   service_archived: 'The chosen service is archived',
   service_not_monthly: 'The chosen service is not monthly',
-  client_archived: 'Client is archived',
+  client_archived: 'Client is closed',
   client_failed: 'Could not open the case',
   run_failed: 'The run stopped early',
 };

@@ -129,7 +129,7 @@ export function AopMembersField({
                   </span>
                   {member.state === 'archived' && (
                     <Badge variant="secondary" className="ml-2">
-                      Archived
+                      Closed
                     </Badge>
                   )}
                 </div>

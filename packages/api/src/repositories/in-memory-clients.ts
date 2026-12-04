@@ -213,6 +213,8 @@ export function createInMemoryClientRepository(state: InMemoryClientState): Clie
       const next: ClientRecord = {
         ...current,
         deletedAt: input.archivedAt,
+        closedOn: input.closedOn,
+        closingRemarks: input.closingRemarks,
         updatedAt: input.at,
         version: current.version + 1,
       };

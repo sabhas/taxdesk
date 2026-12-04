@@ -6,6 +6,7 @@ import {
   ClientCreateRequestSchema,
   ClientUpdateRequestSchema,
   DuplicateOverrideReasonSchema,
+  calendarDateIn,
   type Client,
   type ClientAssignee,
   type ClientCreateRequest,
@@ -60,6 +61,7 @@ import {
   CLIENT_TYPE_LABELS,
   CLIENT_TYPE_OPTION_LABELS,
   DUPLICATE_REASON_LABELS,
+  FIRM_TIMEZONE,
   contactSummary,
 } from './client-format.js';
 
@@ -81,6 +83,9 @@ interface ClientDraft {
   removeNtn: boolean;
   contacts: ContactDraft[];
   notes: string;
+  /** The day the firm took the client on, `YYYY-MM-DD` (TD-209). */
+  onboardedOn: string;
+  onboardingRemarks: string;
   assignedManagerUserId: string;
   /** Group head's client ID, or '' for none (TD-207). */
   parentClientId: string;
@@ -116,6 +121,8 @@ function emptyDraft(): ClientDraft {
     removeNtn: false,
     contacts: [newContact(true)],
     notes: '',
+    onboardedOn: calendarDateIn(FIRM_TIMEZONE, new Date()),
+    onboardingRemarks: '',
     assignedManagerUserId: '',
     parentClientId: '',
     members: [],
@@ -140,6 +147,8 @@ function draftFromClient(client: Client): ClientDraft {
       phone: contact.phone ?? '',
     })),
     notes: client.notes,
+    onboardedOn: client.onboardedOn,
+    onboardingRemarks: client.onboardingRemarks,
     assignedManagerUserId: client.assignedManager?.id ?? '',
     parentClientId: client.parentClient?.id ?? '',
     members: client.aopMembers.map((member) => ({
@@ -186,12 +195,15 @@ function requestBody(
       isPrimary: contact.isPrimary,
     })),
     notes: draft.notes,
+    onboardingRemarks: draft.onboardingRemarks,
     assignedManagerUserId:
       draft.assignedManagerUserId.length === 0 ? null : draft.assignedManagerUserId,
     registeredForGst: draft.registeredForGst,
     registeredForPst: draft.registeredForPst,
   };
   if (optional(draft.displayName) !== undefined) body['displayName'] = optional(draft.displayName);
+  // An empty onboarding date is left out; the API then uses today (TD-209).
+  if (optional(draft.onboardedOn) !== undefined) body['onboardedOn'] = optional(draft.onboardedOn);
   // The parent link is sent only when it changes, so saving other fields never
   // touches a group link (the API keeps an omitted link).
   const parentClientId = draft.parentClientId.length === 0 ? null : draft.parentClientId;
@@ -306,7 +318,7 @@ function DuplicateList({ matches }: { matches: readonly ClientDuplicateMatch[] }
             <span className="sr-only">, opens in a new tab</span>)
           </Link>{' '}
           — {match.reasons.map((reason) => DUPLICATE_REASON_LABELS[reason]).join(', ')}
-          {match.state === 'archived' && ' (archived)'}
+          {match.state === 'archived' && ' (closed)'}
         </li>
       ))}
     </ul>
@@ -349,6 +361,12 @@ function comparisonRows(
       latest: latest.contacts.map(contactSummary).join('; ') || 'None',
     },
     { label: 'Notes', mine: draft.notes || 'None', latest: latest.notes || 'None' },
+    { label: 'Onboarding date', mine: draft.onboardedOn || 'None', latest: latest.onboardedOn },
+    {
+      label: 'Onboarding remarks',
+      mine: draft.onboardingRemarks || 'None',
+      latest: latest.onboardingRemarks || 'None',
+    },
     {
       label: 'Sales tax registration',
       mine: registrationSummary(draft.registeredForGst, draft.registeredForPst),
@@ -458,7 +476,7 @@ function ParentClientField({
           {showCurrent && (
             <NativeSelectOption value={current.id}>
               {current.displayName} ({current.clientCode})
-              {current.state === 'archived' ? ' (archived)' : ''}
+              {current.state === 'archived' ? ' (closed)' : ''}
             </NativeSelectOption>
           )}
           {options.map((parent) => (
@@ -739,7 +757,7 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
         }
       />
       {notice !== null && <ErrorAlert notice={notice} />}
-      {archived && <InfoNotice tone="warning">Restore this client before editing it.</InfoNotice>}
+      {archived && <InfoNotice tone="warning">Reopen this client before editing it.</InfoNotice>}
 
       {conflict !== null && (
         <Card className="mb-5 border-warning" aria-labelledby="conflict-heading">
@@ -1163,6 +1181,53 @@ export function ClientFormPage({ mode }: { mode: 'create' | 'edit' }) {
                 </Button>
               )}
             </FieldSet>
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <h2 className="text-base font-semibold">Onboarding</h2>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-4">
+            <FormField
+              path="onboardedOn"
+              label="Onboarding date"
+              description="The day the firm took this client on. It can be earlier than today, but not in the future."
+              {...fieldProps}
+            >
+              {(props) => (
+                <Input
+                  {...props}
+                  type="date"
+                  max={calendarDateIn(FIRM_TIMEZONE, new Date())}
+                  className="max-w-48"
+                  value={draft.onboardedOn}
+                  onChange={(event) => {
+                    change({ onboardedOn: event.target.value });
+                  }}
+                />
+              )}
+            </FormField>
+            <FormField
+              path="onboardingRemarks"
+              label="Onboarding remarks"
+              description={`Optional, up to ${String(CLIENT_LIMITS.onboardingRemarksMax)} characters. For example, how the client came to the firm or what was agreed.`}
+              {...fieldProps}
+            >
+              {(props) => (
+                <Textarea
+                  {...props}
+                  rows={3}
+                  maxLength={CLIENT_LIMITS.onboardingRemarksMax}
+                  value={draft.onboardingRemarks}
+                  onChange={(event) => {
+                    change({ onboardingRemarks: event.target.value });
+                  }}
+                />
+              )}
+            </FormField>
           </CardContent>
         </Card>
 

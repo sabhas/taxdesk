@@ -156,7 +156,9 @@ const clientItem: ClientListItem = {
   memberCount: 0,
   registeredForGst: true,
   registeredForPst: false,
+  onboardedOn: '2025-04-01',
   state: 'active',
+  closedOn: null,
   updatedAt: NOW,
 };
 

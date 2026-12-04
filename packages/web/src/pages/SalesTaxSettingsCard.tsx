@@ -198,7 +198,7 @@ export function SalesTaxSettingsCard({ canManage }: { canManage: boolean }) {
                           !monthlyServices.some((service) => service.id === current.id) && (
                             <NativeSelectOption value={current.id}>
                               {current.name}
-                              {current.state === 'archived' ? ' (archived)' : ''}
+                              {current.state === 'archived' ? ' (closed)' : ''}
                             </NativeSelectOption>
                           )}
                         {monthlyServices.map((service) => (

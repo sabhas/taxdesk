@@ -123,6 +123,8 @@ export function CaseCreatePage() {
                 assignedManager: client.assignedManager,
                 parentClient: client.parentClient,
                 memberCount: client.groupMembers.length,
+                onboardedOn: client.onboardedOn,
+                closedOn: client.closedOn,
                 state: client.state,
                 registeredForGst: client.registeredForGst,
                 registeredForPst: client.registeredForPst,

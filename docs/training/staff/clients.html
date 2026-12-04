@@ -48,11 +48,12 @@
               <strong>Manager</strong>
               (Any manager, Unassigned, or a person), <strong>Group</strong> (Any group, or a
               group head: shows the head and its members), <strong>Status</strong> (Active,
-              Archived, Active and archived). Select <span class="ui">Search</span>.
+              Closed, Active and closed). Select <span class="ui">Search</span>.
             </li>
             <li>
-              Columns: Client, Type, Identifier (masked), Primary contact, Manager, Group, Status.
-              The <strong>Group</strong> column names the group head a client is part of, or shows
+              Columns: Client, Type, Identifier (masked), Primary contact, Manager, Group,
+              Onboarded, Status. A closed client shows <em>Closed</em> and its closing date in
+              the Status column. The <strong>Group</strong> column names the group head a client is part of, or shows
               <em>Group head · 2 members</em> on a head (select it to list the group). Use
               <span class="ui">Load more clients</span> to page through.
             </li>
@@ -83,6 +84,13 @@
             <li>
               Optionally choose a <strong>Parent client</strong> to put the client in a group (see
               <a href="#groups">Client groups</a>).
+            </li>
+            <li>
+              Under <strong>Onboarding</strong>, check the <strong>Onboarding date</strong>, the
+              day the firm took this client on. It starts as today. Change it if the client
+              joined earlier; a future date is refused. Add
+              <strong>Onboarding remarks</strong> if useful (up to 1,000 characters), for example
+              how the client came to the firm or what was agreed.
             </li>
             <li>
               Add up to 10 <strong>contacts</strong> (Name, Relationship, Email, Phone) with
@@ -144,9 +152,9 @@
               </thead>
               <tbody>
                 <tr>
-                  <td>Same CNIC or NTN as any client, <em>including archived ones</em></td>
+                  <td>Same CNIC or NTN as any client, <em>including closed ones</em></td>
                   <td><span class="ui">This client already exists</span>, with a link to it</td>
-                  <td>Nothing. It is blocked. Open the existing client (restore it if archived).</td>
+                  <td>Nothing. It is blocked. Open the existing client (reopen it if it is closed).</td>
                 </tr>
                 <tr>
                   <td>Same name, email, or phone</td>
@@ -176,7 +184,8 @@
           <h2 id="edit">Edit a client and handle conflicts</h2>
           <p>
             Open the client and select <span class="ui">Edit</span>, change what you need, then
-            <span class="ui">Save changes</span>.
+            <span class="ui">Save changes</span>. The onboarding date and remarks can be corrected
+            here too.
           </p>
           <p>
             If a colleague saved the same client while you were editing, you see
@@ -214,8 +223,8 @@
               choose again.
             </li>
             <li>
-              Archiving a group head or a member keeps the link. An archived client cannot be
-              chosen as a new parent until it is restored.
+              Closing a group head or a member keeps the link. A closed client cannot be
+              chosen as a new parent until it is reopened.
             </li>
             <li>
               The client page shows <strong>Part of</strong> on a member, and a
@@ -284,14 +293,14 @@
               members may not be clients of the firm.
             </li>
             <li>
-              A company or another AOP cannot be a member. An archived person cannot be newly
-              added; restore them first. If the save is refused, the message under
+              A company or another AOP cannot be a member. A closed person cannot be newly
+              added; reopen them first. If the save is refused, the message under
               <strong>Members</strong> says why, for example
-              <em>"CL-00021 is archived. Restore it before adding it as an AOP member."</em>
+              <em>"CL-00021 is closed. Reopen it before adding it as an AOP member."</em>
             </li>
             <li>
-              Archiving the AOP or a member keeps the link, shown with an
-              <em>Archived</em> badge. Restoring brings it back unchanged.
+              Closing the AOP or a member keeps the link, shown with a
+              <em>Closed</em> badge. Reopening brings it back unchanged.
             </li>
             <li>
               The AOP's page shows a <strong>Members</strong> card with each member's share and the
@@ -310,7 +319,8 @@
 
           <h2 id="detail">The client page</h2>
           <p>
-            It shows the Summary, Contacts, and Notes, and also:
+            It shows the Summary (including <strong>Onboarded on</strong> and
+            <strong>Onboarding remarks</strong>), Contacts, and Notes, and also:
           </p>
           <ul>
             <li>
@@ -329,17 +339,58 @@
             <li><strong>Invoices</strong>, with <span class="ui">Create invoice</span> (Billing and Administrator)</li>
             <li><strong>Documents</strong>, for client-level files (see <a href="documents.html">Documents</a>)</li>
             <li>
-              <strong>Activity</strong>: who created, changed, archived, or restored the client,
-              and which fields changed. Use <span class="ui">Show older activity</span> for more.
+              <strong>Activity</strong>: who created, changed, closed, or reopened the client,
+              which fields changed, and the closing date and remarks when it was closed. Use <span class="ui">Show older activity</span> for more.
             </li>
           </ul>
 
-          <h2 id="archive">Archive and restore</h2>
+          <h2 id="archive">Close and reopen a client</h2>
           <p>
-            <span class="ui">Archive</span>, confirmed with <span class="ui">Archive client</span>,
-            hides the client from the default list and makes it read-only. Nothing is deleted.
-            <span class="ui">Restore</span> (<span class="ui">Restore client</span>) brings it
-            back. Archived clients still block duplicates of their CNIC/NTN.
+            When the firm no longer manages a client, close it. Administrators and managers select
+            <span class="ui">Close client</span> on the client's page. The dialog explains what
+            closing means and asks for:
+          </p>
+          <ul>
+            <li>
+              <strong>Closing date</strong>: the day the firm stopped managing the client. It
+              starts as today. It cannot be in the future or before the onboarding date.
+            </li>
+            <li>
+              <strong>Closing remarks</strong>: why the client is leaving, from 5 to 500
+              characters. Required.
+            </li>
+          </ul>
+          <p>Then select <span class="ui">Close client</span> in the dialog.</p>
+          <ul>
+            <li>
+              <strong>Open cases block it.</strong> If the client has a case that is not
+              completed, cancelled, or archived, you see <em>"This client has 2 open cases.
+              Complete, cancel, or archive them before closing the client."</em> Finish or cancel
+              those cases, then close the client.
+            </li>
+            <li>
+              <strong>Unpaid invoices only warn.</strong> If the client has unpaid invoices (and
+              you can see billing), the dialog says so. Closing does not change invoices, and
+              payments can still be recorded.
+            </li>
+            <li>
+              A closed client is hidden from the default list and pickers, shows a
+              <em>Closed</em> badge, a notice with the closing date and remarks, and is read-only.
+              No new cases or invoices can be opened for it, imports skip it, and the monthly sales
+              tax job skips it. Nothing is deleted, and its group and AOP links stay.
+            </li>
+            <li>
+              Clients closed before this feature existed show <em>Not recorded</em> for the
+              closing date and remarks.
+            </li>
+          </ul>
+          <p>
+            To bring a client back, open it and select <span class="ui">Reopen</span>, enter a
+            short <strong>Reopening remark</strong> (at least 5 characters), and select
+            <span class="ui">Reopen client</span>. The client returns to the default list and can
+            be edited again. The closing date and remarks are cleared from the page but stay in
+            Activity, and the onboarding date does not change. Closed clients still block
+            duplicates of their CNIC/NTN.
           </p>
 
           <h2 id="tips">Good habits</h2>

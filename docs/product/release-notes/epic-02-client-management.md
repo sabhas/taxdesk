@@ -141,3 +141,48 @@ members. See [ADR 0014](../../adr/0014-client-types-and-aop-membership.md).
    held no clients), then apply migration `0015` before deploying the API
    (`pnpm db:migrate`, run by the staging delivery workflow). No new secrets.
 2. Demonstrate the TD-208 UAT scenarios on staging with synthetic clients.
+
+# Release note: TD-209 client onboarding details and closing a client
+
+Draft until staging demonstration and Sprint Review acceptance.
+
+## What users can do
+
+- **Record when a client was onboarded.** New client and Edit client have an
+  **Onboarding** section with an onboarding date (today by default, earlier
+  dates allowed, no future dates) and optional onboarding remarks. Client
+  detail shows both, and the client list has an Onboarded column.
+- **Close a client the firm no longer manages.** Administrators and managers
+  press **Close client** on the client page and give a closing date and
+  closing remarks. A closed client leaves daily lists and pickers and cannot
+  be edited, but its cases, invoices, payments, documents, and activity stay.
+  Closing is refused while the client has open cases; unpaid invoices only
+  show a warning.
+- **Reopen a client** with a short remark. The closing date and remarks are
+  cleared from the record and stay in the activity history.
+- The client list status filter now reads Active, Closed, and Active and closed
+  (it was Archived). Clients archived earlier appear as Closed with the closing
+  date and remarks "Not recorded".
+
+## Data changes
+
+- Migration `0019_client_onboarding_and_closing.sql` (forward-only): adds
+  `onboarded_on`, `onboarding_remarks`, `closed_on`, and `closing_remarks` to
+  `clients`, backfills `onboarded_on` from each client's creation date in the
+  firm timezone, and adds the closing-detail checks.
+
+## Behavior changes for integrators
+
+- `POST /api/v1/clients/{id}/archive` now requires a JSON body with
+  `closedOn` and `closingRemarks`, and `POST /api/v1/clients/{id}/restore`
+  requires `remarks`. A client with open cases returns
+  `409 CLIENT_HAS_OPEN_CASES`. The client resources gain `onboardedOn`,
+  `onboardingRemarks`, `closedOn`, and `closingRemarks`.
+- CSV import does not carry the new fields yet; an imported client is
+  onboarded on the import date.
+
+## Operational actions
+
+1. Apply migration `0019` before deploying the API (`pnpm db:migrate`, run by
+   the staging delivery workflow). No new secrets.
+2. Demonstrate the TD-209 UAT scenarios on staging with synthetic clients.
