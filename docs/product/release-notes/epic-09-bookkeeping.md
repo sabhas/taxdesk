@@ -1,6 +1,6 @@
 ---
 title: "Release note: Epic 9 basic bookkeeping"
-status: draft
+status: accepted
 version: 1.0
 owners: [product, engineering]
 last_reviewed: 2026-12-04
@@ -12,7 +12,7 @@ related:
 
 # Release note: Epic 9 basic bookkeeping (TD-901–TD-910)
 
-Draft until the real-browser accessibility pass and Sprint Review. The Product Owner approved the PRD and ADR 0015 on 2026-12-04.
+Accepted by the Product Owner on 2026-12-04. Not done: a real-browser accessibility pass and a staging demonstration.
 
 ## What users can do
 

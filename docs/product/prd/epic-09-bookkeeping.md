@@ -1,6 +1,6 @@
 ---
 title: "Epic 9: Basic Bookkeeping"
-status: in_progress
+status: done
 version: 0.1
 owners: [product, engineering]
 last_reviewed: 2026-12-04
