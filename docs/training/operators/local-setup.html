@@ -166,7 +166,7 @@ createdb --owner taxdesk taxdesk_development</code></pre>
 
           <h2 id="migrate">5. Apply the database migrations</h2>
           <pre><code>pnpm db:migrate:verify    # checks migration files against the checksum manifest
-pnpm db:migrate           # applies 0001–0015 in order
+pnpm db:migrate           # applies every pending migration (0001 onwards) in order
 pnpm db:migrate:status    # every migration should show as applied</code></pre>
           <p>
             The migrations also seed the five built-in roles and their permissions. Migrations are

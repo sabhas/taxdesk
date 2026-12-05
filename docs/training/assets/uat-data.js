@@ -28,7 +28,7 @@ window.TAXDESK_UAT = [
         id: 'TD-003',
         title: 'Migration discipline',
         cases: [
-          ['Clean database migrates fully', 'operator', 'pos', 'Empty database', ['pnpm db:migrate', 'pnpm db:migrate:status --check'], 'Migrations 0001–0010 applied; status check exits 0'],
+          ['Clean database migrates fully', 'operator', 'pos', 'Empty database', ['pnpm db:migrate', 'pnpm db:migrate:status --check'], 'Every migration in packages/database/migrations applied, none pending; status check exits 0'],
           ['Edited migration is rejected', 'operator', 'neg', 'Local branch', ['Change one character in an applied migration file', 'Run pnpm db:migrate:verify', 'Revert the change'], 'Verification fails with a checksum mismatch'],
         ],
       },
