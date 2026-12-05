@@ -168,7 +168,13 @@ secret, and pin every action to a full commit SHA.
    `packages`, `id-token`). It installs no npm packages on the runner and logs
    in to GitHub Container Registry with the job's own token.
    - **Candidate** (`vX.Y.Z-rc.N`): builds the image from the `Dockerfile` with
-     `VERSION` set and pushes `ghcr.io/<owner>/taxdesk:<version>`.
+     `VERSION` set for `linux/amd64` and `linux/arm64` (`docker buildx build
+     --push`, QEMU for the arm64 runtime stage; the build stage runs on the
+     runner's own CPU because its output is platform-independent JavaScript)
+     and pushes `ghcr.io/<owner>/taxdesk:<version>` as one multi-platform index.
+     It checks the tag resolves to the built digest and holds exactly one image
+     for each platform. That index digest is what is signed, promoted and
+     written to `IMAGE`; Docker on each server pulls the image for its own CPU.
    - **Final** (`vX.Y.Z`): builds nothing. It reads the candidate's digest,
      verifies the candidate's signature (identity
      `release.yml@refs/tags/vX.Y.Z-rc.N`), copies the digest to the `X.Y.Z` tag

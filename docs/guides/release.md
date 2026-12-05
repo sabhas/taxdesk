@@ -79,7 +79,8 @@ git push origin vX.Y.Z-rc.1
 ```
 
 Watch the `Release` workflow. It validates the tag, runs the full CI gate,
-builds and pushes the image, signs it with cosign (keyless, no secret), checks
+builds and pushes the image for both `linux/amd64` and `linux/arm64` servers (one
+multi-platform tag; each server pulls its own CPU's image), signs it with cosign (keyless, no secret), checks
 the signature the way installs do, and publishes a prerelease with
 `taxdesk-X.Y.Z-rc.1-bundle.tar.gz` (`deploy/`, `infra/`, `CHANGELOG.md`,
 `VERSION`, and `IMAGE`, the signed digest), its `.sha256` file and the

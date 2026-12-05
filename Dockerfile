@@ -5,6 +5,8 @@
 #
 #   docker build --build-arg VERSION=1.2.3 -t taxdesk:1.2.3 .
 #
+# Releases are built for linux/amd64 and linux/arm64 (.github/workflows/release.yml).
+#
 # Layout inside the image:
 #   /app/api/server.js            the server (CMD)
 #   /app/api/cli/bootstrap.js     auth:bootstrap
@@ -23,7 +25,10 @@
 ARG NODE_IMAGE=node:22-bookworm-slim
 
 # ---------------------------------------------------------------------------
-FROM ${NODE_IMAGE} AS build
+# The build stage runs on the builder's own platform. Its output is plain
+# JavaScript and static files that run on any CPU, so a multi-platform release
+# (linux/amd64 and linux/arm64) emulates only the small runtime stage.
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS build
 WORKDIR /src
 ENV CI=true
 RUN corepack enable

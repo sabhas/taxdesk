@@ -105,7 +105,8 @@
             <li>
               Tag a release candidate, <code>vX.Y.Z-rc.N</code>. The workflow checks the tag shape
               and the <code>CHANGELOG.md</code> notes (<code>pnpm ci:release-tag</code>), runs the
-              whole CI gate, builds the image, pushes it to
+              whole CI gate, builds the image for both Intel/AMD (<code>amd64</code>) and ARM
+              (<code>arm64</code>) servers, pushes it to
               <code>ghcr.io/&lt;owner&gt;/taxdesk:X.Y.Z-rc.N</code>, signs it with cosign (no
               signing key), and publishes a prerelease with the install bundle.
             </li>

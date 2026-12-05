@@ -298,6 +298,17 @@ describe('release workflow rules (TD-013)', () => {
     expect(ruleIds('release.yml', RELEASE.replace(from, to))).toContain(ruleId);
   });
 
+  it('accepts a multi-platform buildx push and rejects buildx without --push', () => {
+    const buildx = RELEASE.replace(
+      '          docker push ghcr.io/vendor/taxdesk:1.0.0\n',
+      '          docker buildx build \\\n            --platform linux/amd64,linux/arm64 \\\n            --tag ghcr.io/vendor/taxdesk:1.0.0 \\\n            --push \\\n            .\n',
+    );
+    expect(ruleIds('release.yml', buildx)).not.toContain('RELEASE_REGISTRY_MISSING');
+    expect(ruleIds('release.yml', buildx.replace('--push \\\n', ''))).toContain(
+      'RELEASE_REGISTRY_MISSING',
+    );
+  });
+
   it('rejects a signing key, a stored secret, and an action not pinned to a SHA', () => {
     const keyed = RELEASE.replace('cosign sign --yes', 'cosign sign --yes --key cosign.key');
     expect(ruleIds('release.yml', keyed)).toContain('RELEASE_SIGNING_KEY_FORBIDDEN');
@@ -344,6 +355,7 @@ describe('committed workflows', () => {
     expect(content).toContain('cosign sign --yes');
     expect(content).toContain('git tag --points-at HEAD');
     expect(content).toContain('docker buildx imagetools create');
+    expect(content).toContain('--platform linux/amd64,linux/arm64');
     expect(content).toContain('release.yml@refs/tags/${CANDIDATE_TAG}');
     expect(content).toContain('taxdesk-${VERSION}-bundle.tar.gz');
     expect(content).not.toContain('secrets.');

@@ -289,7 +289,11 @@ function releaseWorkflowViolations(file: string, content: string): WorkflowViola
   ) {
     add('RELEASE_GATE_MISSING', 'release.yml must pass the CI gate before publishing.');
   }
-  if (!/\bghcr\.io\//.test(code) || !/\bdocker\s+push\b/.test(code)) {
+  // A plain `docker push`, or a multi-platform `docker buildx build ... --push`.
+  const pushesImage =
+    /\bdocker\s+push\b/.test(code) ||
+    /\bdocker\s+buildx\s+build\b(?:[^\n]*\\\n)*[^\n]*--push\b/.test(code);
+  if (!/\bghcr\.io\//.test(code) || !pushesImage) {
     add('RELEASE_REGISTRY_MISSING', 'release.yml must push the image to ghcr.io.');
   }
   if (!/\bdocker\s+buildx\s+imagetools\s+create\b/.test(code)) {

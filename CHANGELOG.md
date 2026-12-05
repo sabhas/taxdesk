@@ -31,7 +31,8 @@ the Cloudflare Workers, Pages and Hyperdrive deployment.
 - **Per-install backups and alerts (TD-012).** Each install exports daily to
   its own S3-compatible bucket and alerts on a failed or stale export, low disk
   space or an expiring certificate.
-- **Release pipeline (TD-013).** A version tag builds the image, pushes it to
+- **Release pipeline (TD-013).** A version tag builds the image for
+  `linux/amd64` and `linux/arm64` servers, pushes it to
   GitHub Container Registry, signs it with cosign (keyless) and publishes a
   GitHub Release with the install bundle and these notes. `-rc.N` tags are
   prereleases proven on vendor staging before the final tag. No workflow holds a
