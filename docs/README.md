@@ -60,7 +60,7 @@ docs/
 4. Run the matching Pi slash command from [`.pi/prompts`](../.pi/prompts) (for example `/implement-story`) and implement only the stories assigned to the current sprint.
 5. Verify every acceptance criterion and the shared [Definition of Done](product/definition-of-done.md).
 6. Update [implementation status](product/status.md) and check off completed acceptance criteria.
-7. To install TaxDesk on a server, or upgrade one, follow the [install and upgrade guide](guides/install-and-upgrade.md).
+7. To install TaxDesk on a server, or upgrade one, follow the [install and upgrade guide](guides/install-and-upgrade.md). Until the vendor has a staging server, run staging on a Mac with the [local staging on UTM runbook](guides/local-staging-utm.md).
 8. For training, demos, and UAT, open the [training guide](training/index.html). When a
    feature changes on screen, update the matching page under `training/staff/`, the UAT
    scenarios in `training/assets/uat-data.js`, and then run

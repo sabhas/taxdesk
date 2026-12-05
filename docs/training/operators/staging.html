@@ -44,6 +44,36 @@
               own Turnstile widget and Microsoft app registration redirect URI for its hostname,
               before UAT testers are given its URL.
             </li>
+            <li>
+              The vendor has no staging server yet. Until it does, staging runs as an Ubuntu 24.04
+              virtual machine in UTM on a Mac, at <code>staging.taxmate.pk</code>. See
+              <a href="#local-staging">Local staging on a Mac</a>.
+            </li>
+          </ul>
+
+          <h2 id="local-staging">Local staging on a Mac</h2>
+          <p>
+            Local staging is the same signed release, bundle, <code>provision.sh</code> and
+            <code>taxdesk</code> commands as a firm's server, run in a UTM virtual machine
+            (Ubuntu Server 24.04 <code>arm64</code>, bridged network). The home router forwards
+            ports 80 and 443 to it so Let's Encrypt can issue a real certificate. The step-by-step
+            runbook is <code>docs/guides/local-staging-utm.md</code>.
+          </p>
+          <ul>
+            <li>
+              First check that the home connection has its own public address: the router's WAN
+              address must match the address <code>whatismyip.com</code> shows. If it does not,
+              port forwarding cannot work.
+            </li>
+            <li>
+              Record evidence as <strong>local staging (UTM)</strong>. The Product Owner decides
+              whether it satisfies a story's staging criterion.
+            </li>
+            <li>
+              The VM stops when the Mac sleeps, so scheduled jobs and backups run only while the
+              Mac is awake. A real server, uptime, and <code>amd64</code> behaviour still need a
+              real server.
+            </li>
           </ul>
 
           <h2 id="first-time">First-time provisioning</h2>

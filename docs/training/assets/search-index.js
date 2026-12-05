@@ -112,7 +112,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "CI and delivery",
   "url": "operators/ci-cd.html",
   "track": "Operators",
-  "keywords": "How a change gets from a pull request to a signed release, and the gates that stop a bad change on the way. CI never deploys: every install is upgraded by an operator. Full detail: docs/technical/ci.md and docs/guides/release.md . docs/technical/ci.md docs/guides/release.md ci.yml main release.yml pnpm verify vX.Y.Z-rc.N vX.Y.Z pnpm ci:workflows ssh scp rsync docker -H *_SSH_* DATABASE_URL taxdesk doctor secrets.* .github/workflows/ CHANGELOG.md pnpm ci:release-tag ghcr.io/<owner>/taxdesk:X.Y.Z-rc.N taxdesk upgrade X.Y.Z-rc.N ghcr.io/<owner>/taxdesk:X.Y.Z PROMOTION_CANDIDATE taxdesk rollback taxdesk upgrade X.Y.Z pnpm db:migrate:manifest pnpm ci:config-posture compose.yml taxdesk.env.example docker compose logs app",
+  "keywords": "How a change gets from a pull request to a signed release, and the gates that stop a bad change on the way. CI never deploys: every install is upgraded by an operator. Full detail: docs/technical/ci.md and docs/guides/release.md . docs/technical/ci.md docs/guides/release.md ci.yml main release.yml pnpm verify vX.Y.Z-rc.N vX.Y.Z pnpm ci:workflows ssh scp rsync docker -H *_SSH_* DATABASE_URL taxdesk doctor secrets.* .github/workflows/ CHANGELOG.md pnpm ci:release-tag amd64 arm64 ghcr.io/<owner>/taxdesk:X.Y.Z-rc.N taxdesk upgrade X.Y.Z-rc.N ghcr.io/<owner>/taxdesk:X.Y.Z PROMOTION_CANDIDATE taxdesk rollback taxdesk upgrade X.Y.Z pnpm db:migrate:manifest pnpm ci:config-posture compose.yml taxdesk.env.example docker compose logs app",
   "sections": [
    [
     "workflows",
@@ -308,11 +308,15 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Staging environment",
   "url": "operators/staging.html",
   "track": "Operators",
-  "keywords": "Vendor staging is an ordinary TaxDesk install on the vendor's own server, at a hostname on the vendor's domain. It only ever holds synthetic data. You use it to prove each release candidate before firms get it, to demonstrate stories, to run UAT, and to rehearse migrations and restores. taxdesk upgrade docs/guides/release.md docs/guides/install-and-upgrade.md taxdesk install infra/provision.sh staging.<vendor-domain> direct cloudflare https://<staging-host>/settings/storage/callback ENVIRONMENT=staging auth:bootstrap GET /health Cache-Control: no-store requestId taxdesk doctor /health",
+  "keywords": "Vendor staging is an ordinary TaxDesk install on the vendor's own server, at a hostname on the vendor's domain. It only ever holds synthetic data. You use it to prove each release candidate before firms get it, to demonstrate stories, to run UAT, and to rehearse migrations and restores. taxdesk upgrade docs/guides/release.md docs/guides/install-and-upgrade.md taxdesk install staging.taxmate.pk provision.sh taxdesk arm64 docs/guides/local-staging-utm.md whatismyip.com amd64 infra/provision.sh staging.<vendor-domain> direct cloudflare https://<staging-host>/settings/storage/callback ENVIRONMENT=staging auth:bootstrap GET /health Cache-Control: no-store requestId taxdesk doctor /health",
   "sections": [
    [
     "current-state",
     "Current state of staging"
+   ],
+   [
+    "local-staging",
+    "Local staging on a Mac"
    ],
    [
     "first-time",
