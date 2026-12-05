@@ -1,15 +1,16 @@
 import type { ApiBindings } from './config.js';
-import { createDefaultDependencies, type DependencyFactory } from './dependencies.js';
+import type { DependencyFactory } from './dependencies.js';
 
 /**
- * The Worker's cron handler (Epic 10, ADR 0016). A daily trigger runs the
+ * The daily sales tax job (Epic 10, ADR 0016), run by the Node server's
+ * in-process scheduler (`node/scheduler.ts`). A daily run starts the
  * monthly sales tax job; it opens any missing return case for the current
  * period, so a missed or failed run is repaired by the next day's run.
  */
 export async function runScheduledSalesTaxJob(
   env: ApiBindings,
   scheduledTime: number,
-  dependencyFactory: DependencyFactory = (bindings) => createDefaultDependencies(bindings),
+  dependencyFactory: DependencyFactory,
 ): Promise<void> {
   const requestId = `cron-${new Date(scheduledTime).toISOString()}`;
   let dependencies;

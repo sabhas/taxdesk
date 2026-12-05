@@ -52,7 +52,6 @@ async function world(): Promise<World> {
   await seedFirm(harness);
   const app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   const cookies = {} as Record<Actor, string>;
   const users = {} as Record<Actor, UserRecord>;

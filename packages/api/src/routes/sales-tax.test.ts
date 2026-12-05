@@ -58,7 +58,6 @@ async function world(start = '2026-11-15T04:00:00.000Z'): Promise<World> {
   await seedFirm(harness);
   const app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   const cookies = {} as Record<RoleKey, string>;
   const users = {} as Record<RoleKey, UserRecord>;
@@ -716,7 +715,7 @@ describe('run history and Run now (TD-1007)', () => {
   });
 });
 
-describe('the Worker cron entry (TD-1006)', () => {
+describe('the scheduled job entry (TD-1006)', () => {
   it('runs the scheduled job and closes its dependencies', async () => {
     const w = await world('2026-11-15T04:00:00.000Z');
     const service = await monthly(w);

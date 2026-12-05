@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 import { runCli, type PlatformCliDependencies } from './cli.js';
-import type { DatabasePrivileges, PlatformPostureEvidence } from './contracts.js';
+import type { DatabasePrivileges } from './contracts.js';
 import type { DatabasePostureReport } from './database-posture.js';
 import type { SecretScanResult } from './secret-scan.js';
 import type { StagingSmokeResult } from './staging-smoke.js';
@@ -23,43 +23,6 @@ function posture(): DatabasePostureReport {
 
 function healthySmoke(): StagingSmokeResult {
   return { check: 'staging-smoke', ok: true, checks: [], failed: [], releaseVersion: 'abc123' };
-}
-
-function evidence(): PlatformPostureEvidence {
-  return {
-    schemaVersion: 1,
-    environment: 'staging',
-    recordedAt: '2026-11-04T11:00:00Z',
-    recordedBy: 'Platform operator',
-    databaseProvider: 'managed-postgres',
-    database: {
-      connectionUsesTls: true,
-      tlsEnforcedByApplication: true,
-      roleIsLeastPrivilege: true,
-      roleIsDatabaseOwner: false,
-    },
-    pointInTimeRecovery: {
-      enabled: true,
-      retentionDays: 7,
-      verifiedAt: '2026-11-03T11:00:00Z',
-      method: 'provider-console',
-    },
-    independentExports: {
-      enabled: true,
-      provider: 'independent-object-store',
-      storedOutsideDatabaseProvider: true,
-      encrypted: true,
-      cadenceHours: 24,
-      lastSuccessAt: '2026-11-04T10:00:00Z',
-      retentionDays: 30,
-    },
-    alerting: {
-      configured: true,
-      channel: 'operations-issue-queue',
-      testedAt: '2026-11-03T11:00:00Z',
-      testFailureAlerted: true,
-    },
-  };
 }
 
 function dependencies(overrides: Partial<PlatformCliDependencies> = {}): PlatformCliDependencies {
@@ -84,8 +47,8 @@ function dependencies(overrides: Partial<PlatformCliDependencies> = {}): Platfor
     evaluateRepositoryWorkflows: vi.fn(async (): Promise<WorkflowPolicyResult> => workflowResult),
     runStagingSmoke: vi.fn(async () => healthySmoke()),
     collectDatabasePosture: vi.fn(async () => posture()),
-    readTextFile: vi.fn(async () => JSON.stringify(evidence())),
-    now: () => new Date('2026-11-04T12:00:00Z'),
+    readTextFile: vi.fn(async () => ''),
+    appendTextFile: vi.fn(async () => undefined),
     ...overrides,
   };
 }
@@ -154,33 +117,116 @@ describe('runCli', () => {
     expect(await runCli(['workflows'], deps)).toBe(0);
   });
 
-  it('verifies the committed staging configuration', async () => {
+  it('checks the install bundle files', async () => {
+    const files: Record<string, string> = {
+      'deploy/compose.yml': [
+        'services:',
+        '  app:',
+        '    image: ${TAXDESK_IMAGE:?required}',
+        '    environment:',
+        '      CLIENT_IP_HEADER: X-TaxDesk-Client-IP',
+        '    networks: [backend]',
+        '    read_only: true',
+        '    cap_drop: [ALL]',
+        "    security_opt: ['no-new-privileges:true']",
+        '  postgres:',
+        '    image: postgres:17',
+        '    networks: [backend]',
+        'networks:',
+        '  backend:',
+        '    internal: true',
+        '',
+      ].join('\n'),
+      'deploy/taxdesk.env.example': 'TAXDESK_IMAGE=ghcr.io/<owner>/taxdesk:<version>\n',
+      'deploy/caddy/Caddyfile': 'header_up X-TaxDesk-Client-IP {client_ip}\n',
+    };
     const readTextFile = vi.fn(async (path: string) => {
-      if (path.endsWith('packages/api/wrangler.toml')) {
-        return [
-          '[env.staging]',
-          'name = "taxdesk-api-staging"',
-          '',
-          '[[env.staging.hyperdrive]]',
-          'binding = "HYPERDRIVE"',
-          'id = "0123456789abcdef0123456789abcdef"',
-          '',
-        ].join('\n');
+      const entry = Object.entries(files).find(([name]) => path.endsWith(name));
+      if (entry === undefined) {
+        throw new Error(`unexpected read ${path}`);
       }
-      if (path.endsWith('packages/web/wrangler.toml')) {
-        return [
-          '[env.preview]',
-          '[[env.preview.services]]',
-          'binding = "API"',
-          'service = "taxdesk-api-staging"',
-          '',
-        ].join('\n');
-      }
-      return "postgres(connectionString, { prepare: false, ssl: 'require' });";
+      return entry[1];
     });
     const { deps, stdout } = capture({ readTextFile });
     expect(await runCli(['config-posture'], deps)).toBe(0);
     expect(lastJson(stdout)).toMatchObject({ check: 'config-posture', ok: true });
+
+    files['deploy/compose.yml'] = (files['deploy/compose.yml'] ?? '').replace(
+      '    image: postgres:17\n',
+      "    image: postgres:17\n    ports: ['5432:5432']\n",
+    );
+    expect(await runCli(['config-posture'], deps)).toBe(1);
+    expect(lastJson(stdout)).toMatchObject({ failed: ['POSTGRES_NO_PUBLISHED_PORT'] });
+  });
+
+  it('validates a release candidate tag and writes the workflow outputs', async () => {
+    const appendTextFile = vi.fn(async () => undefined);
+    const readTextFile = vi.fn(async () => '# Changelog\n\n## [Unreleased]\n\n- Notes.\n');
+    const { deps, stdout } = capture({
+      appendTextFile,
+      readTextFile,
+      env: { GITHUB_REF_NAME: 'v1.2.0-rc.1', GITHUB_OUTPUT: '/tmp/output' },
+    });
+    expect(await runCli(['release-tag'], deps)).toBe(0);
+    expect(lastJson(stdout)).toMatchObject({
+      check: 'release-tag',
+      ok: true,
+      version: '1.2.0-rc.1',
+      prerelease: true,
+    });
+    const written = appendTextFile.mock.calls[0] as unknown as [string, string];
+    expect(written[0]).toBe('/tmp/output');
+    expect(written[1]).toMatch(
+      /^tag=v1\.2\.0-rc\.1\nversion=1\.2\.0-rc\.1\nprerelease=true\nnotes<<(TAXDESK_NOTES_\w+)\n- Notes\.\n\1\n$/,
+    );
+  });
+
+  it('rejects a malformed tag and a final release without changelog notes', async () => {
+    const appendTextFile = vi.fn(async () => undefined);
+    const readTextFile = vi.fn(async () => '# Changelog\n\n## [Unreleased]\n\n- Notes.\n');
+    const { deps, stdout } = capture({ appendTextFile, readTextFile });
+    expect(await runCli(['release-tag', '--tag', 'v1.2.0-beta.1'], deps)).toBe(1);
+    expect(lastJson(stdout)).toMatchObject({ failed: ['TAG_SHAPE'] });
+    expect(
+      await runCli(['release-tag', '--tag', 'v1.2.0', '--tags-at-commit', 'v1.2.0-rc.1'], deps),
+    ).toBe(1);
+    expect(lastJson(stdout)).toMatchObject({ failed: ['CHANGELOG_NOTES'], prerelease: false });
+    expect(appendTextFile).not.toHaveBeenCalled();
+  });
+
+  it('promotes the latest candidate on the same commit for a final release', async () => {
+    const appendTextFile = vi.fn(async () => undefined);
+    const readTextFile = vi.fn(async () => '# Changelog\n\n## [1.2.0]\n\n- Final.\n');
+    const { deps, stdout } = capture({
+      appendTextFile,
+      readTextFile,
+      env: {
+        GITHUB_REF_NAME: 'v1.2.0',
+        GITHUB_OUTPUT: '/tmp/output',
+        RELEASE_TAGS_AT_COMMIT: 'v1.2.0\nv1.2.0-rc.1\nv1.2.0-rc.3\n',
+      },
+    });
+    expect(await runCli(['release-tag'], deps)).toBe(0);
+    expect(lastJson(stdout)).toMatchObject({
+      ok: true,
+      prerelease: false,
+      candidate: 'v1.2.0-rc.3',
+    });
+    const written = appendTextFile.mock.calls[0] as unknown as [string, string];
+    expect(written[1]).toContain('candidate_tag=v1.2.0-rc.3\ncandidate_version=1.2.0-rc.3\n');
+  });
+
+  it('refuses a final release with no candidate on its commit', async () => {
+    const appendTextFile = vi.fn(async () => undefined);
+    const readTextFile = vi.fn(async () => '# Changelog\n\n## [1.2.0]\n\n- Final.\n');
+    const { deps, stdout } = capture({
+      appendTextFile,
+      readTextFile,
+      env: { GITHUB_OUTPUT: '/tmp/output', RELEASE_TAGS_AT_COMMIT: 'v1.2.0\nv1.1.0-rc.1' },
+    });
+    expect(await runCli(['release-tag', '--tag', 'v1.2.0'], deps)).toBe(1);
+    expect(lastJson(stdout)).toMatchObject({ failed: ['PROMOTION_CANDIDATE'] });
+    expect(appendTextFile).not.toHaveBeenCalled();
   });
 
   it('proves each gate rejects a deliberately failing input', async () => {
@@ -211,6 +257,25 @@ describe('runCli', () => {
     expect(lastJson(stdout)).toMatchObject({ check: 'staging-smoke', ok: true });
   });
 
+  it('smoke-tests a production install when asked, and rejects an unknown environment', async () => {
+    const runStagingSmoke = vi.fn(async () => healthySmoke());
+    const { deps } = capture({ runStagingSmoke });
+    expect(
+      await runCli(
+        ['staging-smoke', '--url', 'https://firm.example.test', '--environment', 'production'],
+        deps,
+      ),
+    ).toBe(0);
+    expect(runStagingSmoke).toHaveBeenCalledWith({
+      baseUrl: 'https://firm.example.test',
+      expectedEnvironment: 'production',
+      requireHttps: true,
+    });
+    expect(
+      await runCli(['staging-smoke', '--url', 'https://x.test', '--environment', 'dev'], deps),
+    ).toBe(2);
+  });
+
   it('requires DATABASE_URL for the database posture check', async () => {
     const { deps } = capture();
     expect(await runCli(['database-posture'], deps)).toBe(2);
@@ -226,107 +291,5 @@ describe('runCli', () => {
       allowInsecureLocal: false,
     });
     expect(lastJson(stdout)).toMatchObject({ check: 'database-posture', ok: true });
-  });
-
-  it('fails closed when recovery evidence is missing', async () => {
-    const { deps, stdout } = capture({ env: {} });
-    expect(await runCli(['backup-check'], deps)).toBe(1);
-    expect(lastJson(stdout)).toMatchObject({
-      check: 'platform-posture',
-      ok: false,
-      failed: ['EVIDENCE_MISSING'],
-    });
-  });
-
-  it('rejects invalid JSON evidence without echoing it', async () => {
-    const { deps, stdout } = capture({
-      readTextFile: vi.fn(async () => '{not-json'),
-    });
-    expect(await runCli(['backup-check', '--evidence', 'evidence.json'], deps)).toBe(1);
-    expect(lastJson(stdout)).toMatchObject({ failed: ['EVIDENCE_INVALID_JSON'] });
-    expect(JSON.stringify(stdout.mock.calls)).not.toContain('postgres://user:secret');
-  });
-
-  it('rejects evidence that does not match the contract and lists only field paths', async () => {
-    const { deps, stdout } = capture({
-      readTextFile: vi.fn(async () => JSON.stringify({ ...evidence(), environment: 'production' })),
-    });
-    expect(await runCli(['backup-check', '--evidence', 'evidence.json'], deps)).toBe(1);
-    const output = lastJson(stdout) as { failed: string[]; issues: { path: string }[] };
-    expect(output.failed).toEqual(['EVIDENCE_INVALID']);
-    expect(output.issues.some((issue) => issue.path === 'environment')).toBe(true);
-  });
-
-  it('resolves a relative evidence path against the directory pnpm was run from', async () => {
-    const readTextFile = vi.fn(async () => JSON.stringify(evidence()));
-    const { deps } = capture({ env: { INIT_CWD: '/home/operator' }, readTextFile });
-    expect(await runCli(['backup-check', '--evidence', 'evidence.json'], deps)).toBe(0);
-    expect(readTextFile).toHaveBeenCalledWith('/home/operator/evidence.json');
-  });
-
-  it('reads export freshness from --export-manifest and fails closed on a bad manifest', async () => {
-    const stale = evidence();
-    stale.independentExports.lastSuccessAt = '2026-10-01T00:00:00Z';
-    const manifest = {
-      schemaVersion: 1,
-      kind: 'taxdesk.independent-export',
-      environment: 'staging',
-      status: 'succeeded',
-      failureCode: null,
-      startedAt: '2026-11-04T02:59:00.000Z',
-      finishedAt: '2026-11-04T03:00:00.000Z',
-      durationMs: 60_000,
-      source: {
-        serverVersionNum: 170004,
-        migrationHead: '0010_data_import.sql',
-        migrationCount: 10,
-        releaseVersion: 'abc1234',
-      },
-      artifact: {
-        fileName: 'taxdesk-staging-20261104T025900Z.dump.enc',
-        sizeBytes: 1024,
-        sha256: 'a'.repeat(64),
-        format: 'pg_dump-custom',
-        encryption: 'AES-256-GCM',
-        keyVersion: 1,
-      },
-      retention: { days: 35, expiresAt: '2026-12-09T02:59:00.000Z', storage: 'cloudflare-r2' },
-    };
-    const files: Record<string, string> = {
-      '/ops/evidence.json': JSON.stringify(stale),
-      '/ops/latest.manifest.json': JSON.stringify(manifest),
-      '/ops/broken.manifest.json': '{"schemaVersion":1}',
-    };
-    const readTextFile = vi.fn(async (path: string) => {
-      const text = files[path];
-      if (text === undefined) throw new Error('missing');
-      return text;
-    });
-    const { deps, stdout } = capture({ env: { INIT_CWD: '/ops' }, readTextFile });
-
-    expect(await runCli(['backup-check', '--evidence', 'evidence.json'], deps)).toBe(1);
-    expect(lastJson(stdout)).toMatchObject({ failed: ['INDEPENDENT_EXPORT_FRESH'] });
-
-    const withManifest = ['backup-check', '--evidence', 'evidence.json', '--export-manifest'];
-    expect(await runCli([...withManifest, 'latest.manifest.json'], deps)).toBe(0);
-    expect(await runCli([...withManifest, 'broken.manifest.json'], deps)).toBe(1);
-    expect(lastJson(stdout)).toMatchObject({ failed: ['EXPORT_MANIFEST_INVALID'] });
-    expect(await runCli([...withManifest, 'missing.json'], deps)).toBe(1);
-    expect(lastJson(stdout)).toMatchObject({ failed: ['EXPORT_MANIFEST_INVALID'] });
-  });
-
-  it('passes fresh, complete recovery evidence', async () => {
-    const { deps } = capture();
-    expect(await runCli(['backup-check', '--evidence', 'evidence.json'], deps)).toBe(0);
-  });
-
-  it('fails stale or incomplete recovery evidence', async () => {
-    const stale = evidence();
-    stale.independentExports.lastSuccessAt = '2026-10-01T00:00:00Z';
-    const { deps, stdout } = capture({
-      readTextFile: vi.fn(async () => JSON.stringify(stale)),
-    });
-    expect(await runCli(['backup-check', '--evidence', 'evidence.json'], deps)).toBe(1);
-    expect(lastJson(stdout)).toMatchObject({ ok: false });
   });
 });

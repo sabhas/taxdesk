@@ -14,6 +14,9 @@ claim. Files here are produced by a harness, not written by hand.
 | File | Produced by | Story |
 | --- | --- | --- |
 | `td-005-onedrive-spike-report.json` | `pnpm spike:onedrive` (see [`docs/guides/onedrive-spike.md`](../../guides/onedrive-spike.md)) | TD-005 |
+| `td-009-install-stack.md` | Commands and trimmed output of a local image build and Compose stack run | TD-008, TD-009 |
+| `td-010-012-operator-cli.md` | Local install, doctor, backup to an object-locked MinIO target, upgrade, failing-migration rollback and restore drill with the `taxdesk` CLI | TD-010, TD-011, TD-012 |
+| `td-013-td-014-release-pipeline.md` | Release tag checks, bundle build, and `ci:staging-smoke` against a local install stack | TD-013, TD-014 |
 
 ## Current records
 
@@ -43,12 +46,11 @@ evidence file always represents the current claim for its story.
 The TD-005 report contract is `OnedriveSpikeReportSchema` in
 [`packages/shared/src/onedrive-spike.ts`](../../../packages/shared/src/onedrive-spike.ts).
 
-TD-006 recovery evidence is **not** committed here: the provider-neutral
-`PlatformPostureEvidenceSchema` record is stored as the protected
-`PLATFORM_POSTURE_EVIDENCE_JSON` secret in the `staging` GitHub environment and
-re-validated by the daily posture workflow. It contains no provider token,
-connection string, database name, or host. See
-[`../technical/ci.md`](../technical/ci.md).
+TD-006 recovery evidence (the `PLATFORM_POSTURE_EVIDENCE_JSON` staging record
+and the daily posture workflow) was retired with the Cloudflare hosting in
+TD-014 (ADR 0018/0019). Each install now checks its own backups and health with
+`taxdesk doctor` and its alerts; see
+[`../guides/backup-and-restore.md`](../guides/backup-and-restore.md).
 
 ## Epic 7 recovery tooling dry run (not TD-708 evidence)
 

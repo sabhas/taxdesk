@@ -118,6 +118,31 @@ describe('runCli verify', () => {
     expect(lastReport(test.stdout)).toMatchObject({ command: 'verify', files: 1, recorded: 1 });
   });
 
+  it('reads the migrations directory from TAXDESK_MIGRATIONS_DIR (the container image)', async () => {
+    const test = harness({
+      migrations: { '0001_one.sql': ONE },
+      manifest: manifestFileFor([{ name: '0001_one.sql', sql: ONE }]),
+      env: { TAXDESK_MIGRATIONS_DIR: MIGRATIONS_DIR },
+    });
+
+    const code = await runCli(['verify'], test.deps);
+
+    expect(code).toBe(0);
+    expect(test.stderr).toEqual([]);
+  });
+
+  it('lets --migrations override TAXDESK_MIGRATIONS_DIR', async () => {
+    const test = harness({
+      migrations: { '0001_one.sql': ONE },
+      manifest: manifestFileFor([{ name: '0001_one.sql', sql: ONE }]),
+      env: { TAXDESK_MIGRATIONS_DIR: '/somewhere-else' },
+    });
+
+    const code = await runCli(['verify', '--migrations', MIGRATIONS_DIR], test.deps);
+
+    expect(code).toBe(0);
+  });
+
   it('rejects an edited historical migration with a non-zero exit code', async () => {
     const test = harness({
       migrations: { '0001_one.sql': `${ONE} -- edited` },

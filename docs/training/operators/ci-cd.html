@@ -16,17 +16,19 @@
           <p class="breadcrumb">Track A · Operators</p>
           <h1>CI and delivery</h1>
           <p class="lede">
-            How a change gets from a pull request to staging, and the gates that stop a bad change
-            on the way. Full detail: <code>docs/technical/ci.md</code>.
+            How a change gets from a pull request to a signed release, and the gates that stop a
+            bad change on the way. CI never deploys: every install is upgraded by an operator.
+            Full detail: <code>docs/technical/ci.md</code> and <code>docs/guides/release.md</code>.
           </p>
 
           <figure class="diagram">
             <svg viewBox="0 0 860 150" role="img" aria-labelledby="ci-t ci-d">
               <title id="ci-t">Delivery pipeline</title>
               <desc id="ci-d">
-                A pull request runs CI with no secrets. A merge to main runs CI again. If it
-                passes, the staging deploy workflow runs. Production is deployed by hand after the
-                go/no-go decision.
+                A pull request runs CI with no secrets. A merge to main runs CI again. A version
+                tag runs the release workflow, which publishes a signed image and a GitHub
+                Release. An operator then upgrades vendor staging with a release candidate, and
+                each firm's install with the final release.
               </desc>
               <defs>
                 <marker id="ci-ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
@@ -40,18 +42,18 @@
               <text x="310" y="70" text-anchor="middle" class="d-text">Merge to main</text>
               <text x="310" y="88" text-anchor="middle" class="d-sub">CI runs again</text>
               <rect x="450" y="40" width="180" height="70" rx="9" class="d-box hl" />
-              <text x="540" y="70" text-anchor="middle" class="d-text">Deploy staging</text>
-              <text x="540" y="88" text-anchor="middle" class="d-sub">automatic, 12 steps</text>
+              <text x="540" y="70" text-anchor="middle" class="d-text">Version tag</text>
+              <text x="540" y="88" text-anchor="middle" class="d-sub">signed image + release</text>
               <rect x="690" y="40" width="160" height="70" rx="9" class="d-box ext" />
-              <text x="770" y="70" text-anchor="middle" class="d-text">Production</text>
-              <text x="770" y="88" text-anchor="middle" class="d-sub">manual, after Go</text>
+              <text x="770" y="70" text-anchor="middle" class="d-text">Operator upgrades</text>
+              <text x="770" y="88" text-anchor="middle" class="d-sub">taxdesk upgrade</text>
               <path d="M170,75 L226,75" class="d-line" marker-end="url(#ci-ah)" />
               <path d="M390,75 L446,75" class="d-line" marker-end="url(#ci-ah)" />
               <path d="M630,75 L686,75" class="d-line dash" marker-end="url(#ci-ah)" />
             </svg>
           </figure>
 
-          <h2 id="workflows">The four workflows</h2>
+          <h2 id="workflows">The two workflows</h2>
           <div class="table-wrap">
             <table>
               <thead>
@@ -64,65 +66,65 @@
               <tbody>
                 <tr>
                   <td><code>ci.yml</code></td>
-                  <td>Pull requests, pushes to <code>main</code>, manual</td>
+                  <td>Pull requests, pushes to <code>main</code>, manual, and from <code>release.yml</code></td>
                   <td>
                     Jobs <strong>Quality gates</strong> (<code>pnpm verify</code>),
                     <strong>Clean database migrations</strong> (migrate a brand-new Postgres and
-                    run the integration suite), and <strong>Secret history scan</strong>
+                    run the integration suites), and <strong>Secret history scan</strong>
                     (gitleaks over the full history)
                   </td>
                 </tr>
                 <tr>
-                  <td><code>deploy-staging.yml</code></td>
-                  <td>After a successful CI push run on <code>main</code>, or a manual run with a full 40-character SHA</td>
-                  <td>The 12-step staging delivery below</td>
-                </tr>
-                <tr>
-                  <td><code>platform-posture.yml</code></td>
-                  <td>Daily at 03:17 UTC</td>
-                  <td>
-                    Re-checks backup and point-in-time-recovery evidence and the latest export.
-                    Opens <strong>Platform posture check failed</strong> on failure.
-                  </td>
-                </tr>
-                <tr>
-                  <td><code>backup-export.yml</code></td>
-                  <td>Daily at 21:41 UTC</td>
-                  <td>
-                    Encrypted <code>pg_dump</code> to R2 and manifest verification. Opens
-                    <strong>Independent backup export failed</strong> on failure.
-                  </td>
+                  <td><code>release.yml</code></td>
+                  <td>A pushed <code>vX.Y.Z-rc.N</code> or <code>vX.Y.Z</code> tag</td>
+                  <td>The release steps below</td>
                 </tr>
               </tbody>
             </table>
           </div>
+          <p>
+            No workflow holds a server password, SSH key or database credential, or connects to an
+            install. <code>pnpm ci:workflows</code> fails CI if one tries (for example with
+            <code>ssh</code>, <code>scp</code>, <code>rsync</code>, <code>docker -H</code> or a
+            secret named like <code>*_SSH_*</code> or <code>DATABASE_URL</code>). Backups and health
+            checks run on each install instead, and <code>taxdesk doctor</code> reports them.
+          </p>
 
           <h2 id="branch-protection">Branch protection</h2>
           <p>
             Protect <code>main</code> and require <strong>Quality gates</strong>,
             <strong>Clean database migrations</strong>, and <strong>Secret history scan</strong>,
-            with no bypass. Pull-request workflows never enter a GitHub environment or read
-            <code>secrets.*</code>. <code>pnpm ci:workflows</code> enforces this, so editing a file
-            in <code>.github/workflows/</code> can fail CI.
+            with no bypass. Allow only maintainers to create <code>v*</code> tags. Pull-request
+            workflows never enter a GitHub environment or read <code>secrets.*</code>.
+            <code>pnpm ci:workflows</code> enforces this, so editing a file in
+            <code>.github/workflows/</code> can fail CI.
           </p>
 
-          <h2 id="staging-steps">Staging delivery, step by step</h2>
+          <h2 id="release-steps">Releasing, step by step</h2>
           <ol>
-            <li>Check the commit is a full 40-character SHA.</li>
-            <li>Check out exactly that commit.</li>
-            <li>Install from the lockfile.</li>
-            <li><code>pnpm ci:config-posture</code>: the staging Hyperdrive binding is real and the DB client requires TLS.</li>
-            <li><code>pnpm db:migrate:verify</code></li>
-            <li><code>pnpm db:migrate</code> with <code>STAGING_DATABASE_URL</code></li>
-            <li><code>pnpm db:migrate:status --check</code></li>
-            <li><code>pnpm ci:db-posture</code>: TLS session, least-privilege role</li>
-            <li><code>pnpm ci:backup-check</code>: validates <code>PLATFORM_POSTURE_EVIDENCE_JSON</code></li>
-            <li><code>pnpm deploy:api:staging</code> with <code>RELEASE_VERSION</code> set to the SHA</li>
-            <li><code>pnpm deploy:web:staging</code></li>
             <li>
-              <code>pnpm ci:staging-smoke</code> against <code>STAGING_WEB_URL</code>, expecting
-              the deployed release version
+              Tag a release candidate, <code>vX.Y.Z-rc.N</code>. The workflow checks the tag shape
+              and the <code>CHANGELOG.md</code> notes (<code>pnpm ci:release-tag</code>), runs the
+              whole CI gate, builds the image, pushes it to
+              <code>ghcr.io/&lt;owner&gt;/taxdesk:X.Y.Z-rc.N</code>, signs it with cosign (no
+              signing key), and publishes a prerelease with the install bundle.
             </li>
+            <li>On vendor staging, run <code>taxdesk upgrade X.Y.Z-rc.N</code>.</li>
+            <li>
+              From your workstation, run
+              <code>pnpm ci:staging-smoke --url https://&lt;staging-host&gt; --release X.Y.Z-rc.N</code>,
+              then the UAT checks the release touches.
+            </li>
+            <li>
+              If it passes, tag <code>vX.Y.Z</code> on the same commit. The workflow does not
+              rebuild the image: it takes the highest <code>vX.Y.Z-rc.N</code> on that commit,
+              checks its signature, copies its digest to <code>ghcr.io/&lt;owner&gt;/taxdesk:X.Y.Z</code>,
+              signs it again under the final tag, and publishes the full release. Firms get exactly
+              the image staging tested. A final tag with no candidate on its commit fails with
+              <code>PROMOTION_CANDIDATE</code>. If staging fails, run <code>taxdesk rollback</code>
+              on staging, fix forward, and tag the next candidate.
+            </li>
+            <li>Each firm's operator runs <code>taxdesk upgrade X.Y.Z</code>.</li>
           </ol>
 
           <h2 id="failures">When something fails</h2>
@@ -140,10 +142,11 @@
                   <td>Fix it in the pull request. Never merge around or bypass a required check.</td>
                 </tr>
                 <tr>
-                  <td>Staging deploy</td>
+                  <td>Release workflow</td>
                   <td>
-                    The previous Worker and Pages versions stay live. Re-run the workflow with the
-                    last good SHA, or fix forward.
+                    Nothing reached an install. Fix forward and tag the next candidate. Never move
+                    or reuse a tag. If a final tag's candidate image is missing or unsigned, tag a
+                    new candidate on that commit and prove it first.
                   </td>
                 </tr>
                 <tr>
@@ -161,14 +164,19 @@
                   </td>
                 </tr>
                 <tr>
-                  <td>Posture gate</td>
-                  <td>Do not deploy. Restore the control, update the evidence secret, and re-run.</td>
+                  <td>Install config check</td>
+                  <td>
+                    <code>pnpm ci:config-posture</code> names the rule, for example a published
+                    PostgreSQL port or a <code>compose.yml</code> variable missing from
+                    <code>taxdesk.env.example</code>. Fix the bundle file.
+                  </td>
                 </tr>
                 <tr>
-                  <td>Smoke test after deploy</td>
+                  <td>Smoke test on vendor staging</td>
                   <td>
-                    Treat the release as failed. Look up the request ID in
-                    <code>wrangler tail</code>, and redeploy the last good SHA if needed.
+                    Do not promote the candidate. Look up the request ID in
+                    <code>docker compose logs app</code> on the server, and run
+                    <code>taxdesk rollback</code> if needed.
                   </td>
                 </tr>
               </tbody>
@@ -179,7 +187,8 @@
           <pre><code>pnpm verify               # everything the Quality gates job runs
 pnpm ci:selftest          # proves the gates reject deliberately bad input
 pnpm ci:workflows         # workflow security policy
-pnpm ci:config-posture    # staging config and TLS checks</code></pre>
+pnpm ci:config-posture    # install bundle checks (Compose, env example, Caddy)
+pnpm ci:release-tag --tag v1.2.0-rc.1   # tag shape and changelog notes</code></pre>
         </div>
       </main>
     </div>

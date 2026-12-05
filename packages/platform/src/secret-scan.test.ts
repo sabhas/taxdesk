@@ -82,6 +82,8 @@ describe('scanFiles', () => {
       'README.md',
       'deploy.pem',
       '.wrangler/state/x.json',
+      'deploy/taxdesk.env',
+      'deploy/taxdesk.env.example',
     ]);
     expect(result.ok).toBe(false);
     expect(
@@ -91,7 +93,10 @@ describe('scanFiles', () => {
       { path: '.env', ruleId: 'ENV_FILE' },
       { path: '.wrangler/state/x.json', ruleId: 'WRANGLER_STATE' },
       { path: 'deploy.pem', ruleId: 'PRIVATE_KEY_FILE' },
+      { path: 'deploy/taxdesk.env', ruleId: 'INSTALL_ENV_FILE' },
     ]);
+    // The example was listed but does not exist on disk, like a tracked file
+    // deleted in the working tree: it is skipped, not an error.
     expect(result.scannedFiles).toBe(2);
   });
 

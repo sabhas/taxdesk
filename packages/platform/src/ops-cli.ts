@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import postgres from 'postgres';
 import {
@@ -140,6 +140,20 @@ export interface OpsDependencies {
   readonly writeFile: (path: string, data: Buffer | string) => Promise<void>;
   readonly mkdir: (path: string) => Promise<void>;
   readonly repositoryRoot: string;
+}
+
+/**
+ * The committed migration manifest the restored schema is checked against. The
+ * image ships the SQL files apart from the repository layout and names their
+ * directory in `TAXDESK_MIGRATIONS_DIR`; a checkout uses the package folder.
+ */
+export function migrationManifestPath(
+  deps: Pick<OpsDependencies, 'env' | 'repositoryRoot'>,
+): string {
+  const configured = deps.env['TAXDESK_MIGRATIONS_DIR']?.trim();
+  return configured === undefined || configured === ''
+    ? join(deps.repositoryRoot, 'packages/database/migrations/manifest.json')
+    : join(configured, 'manifest.json');
 }
 
 function emit(deps: OpsDependencies, value: unknown): void {
@@ -348,9 +362,7 @@ async function restoreVerify(deps: OpsDependencies, options: Options): Promise<n
     .map((value) => Number(value.trim()))
     .filter((value) => Number.isInteger(value) && value > 0);
   const manifest = JSON.parse(
-    (
-      await deps.readFile(join(deps.repositoryRoot, 'packages/database/migrations/manifest.json'))
-    ).toString('utf8'),
+    (await deps.readFile(migrationManifestPath(deps))).toString('utf8'),
   ) as { migrations: { name: string; checksum: string }[] };
   const restored = await deps.withDatabase(
     databaseUrl(deps),
@@ -457,7 +469,7 @@ export async function runOpsCli(argv: readonly string[], deps: OpsDependencies):
   }
 }
 
-function runPgDump(env: Record<string, string>): Promise<Buffer> {
+export function runPgDump(env: Record<string, string>): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const child = spawn('pg_dump', ['--format=custom', '--no-owner', '--no-privileges'], {
       env: { PATH: process.env['PATH'] ?? '', ...env },
@@ -473,7 +485,8 @@ function runPgDump(env: Record<string, string>): Promise<Buffer> {
   });
 }
 
-function defaultDependencies(): OpsDependencies {
+/** Production dependencies; also used by the in-image installer CLI (TD-012). */
+export function createOpsDependencies(): OpsDependencies {
   return {
     env: process.env,
     stdout: (line) => process.stdout.write(`${line}\n`),
@@ -504,7 +517,13 @@ function defaultDependencies(): OpsDependencies {
   };
 }
 
+// The installer CLI bundles this module too, so the bundle's own entry point
+// matches import.meta.url there; only run when the file is the ops CLI itself.
 const entryPoint = process.argv[1];
-if (entryPoint !== undefined && import.meta.url === pathToFileURL(entryPoint).href) {
-  process.exitCode = await runOpsCli(process.argv.slice(2), defaultDependencies());
+if (
+  entryPoint !== undefined &&
+  import.meta.url === pathToFileURL(entryPoint).href &&
+  /^ops-cli\.[jt]s$/u.test(basename(entryPoint))
+) {
+  process.exitCode = await runOpsCli(process.argv.slice(2), createOpsDependencies());
 }

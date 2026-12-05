@@ -2,18 +2,16 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
 // The migration runner is exposed as `@taxdesk/database/migrations`, not from
-// this entry point: it uses Node-only `fs`/`crypto` APIs that must not leak into
-// the Worker-facing client.
+// this entry point: its `fs`/`crypto` file handling is for the migration CLI,
+// not for the request-path client.
 
 export type Database = ReturnType<typeof createDatabaseClient>;
 
 /**
  * Creates the PostgreSQL client used by repositories.
  *
- * The connection string comes from a Cloudflare Hyperdrive binding, which
- * pools connections and requires TLS to the managed database. `ssl: 'require'`
- * keeps that guarantee explicit in application code, and `prepare: false`
- * keeps the client compatible with Hyperdrive's connection pooling proxy.
+ * `ssl: 'require'` keeps TLS explicit for a database reached over a network,
+ * and `prepare: false` keeps the client compatible with a pooling proxy.
  */
 export function createDatabaseClient(connectionString: string) {
   if (!connectionString) {
@@ -35,10 +33,9 @@ export interface SqlExecutor {
 export interface SqlExecutorOptions {
   /**
    * Defaults to `true` for direct connections (CLIs, migrations, posture
-   * checks). Pass `false` only for a local, disposable database or for the
-   * Worker's Cloudflare Hyperdrive binding: Hyperdrive does not answer a client
-   * TLS handshake and enforces TLS on its own connection to the managed
-   * database (see `HYPERDRIVE_EXECUTOR_OPTIONS` in `@taxdesk/api`).
+   * checks). Pass `false` only for a local, disposable database or for an
+   * install's own PostgreSQL container, reached over the Compose internal
+   * network (`DATABASE_TLS=disable`).
    */
   readonly requireTls?: boolean;
   readonly maxConnections?: number;
@@ -74,9 +71,9 @@ function wrap(client: postgres.Sql): SqlExecutor {
 }
 
 /**
- * Creates the request-scoped SQL executor used by repositories. The Worker
- * creates one per API request and closes it afterwards; Hyperdrive owns the
- * cross-request pooling.
+ * Creates the SQL executor used by repositories. The Node server creates one
+ * pooled executor for the life of the process (`maxConnections` sets the pool
+ * size); CLIs create one per run.
  */
 export function createSqlExecutor(
   connectionString: string,

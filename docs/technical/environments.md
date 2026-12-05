@@ -1,82 +1,59 @@
 ---
 title: Environments and deployment
 status: accepted
-version: 1.0
+version: 2.0
 owners: [engineering, operations]
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-05
 related:
   - architecture.md
   - migrations.md
   - ci.md
+  - ../guides/release.md
+  - ../guides/install-and-upgrade.md
+  - ../adr/0018-self-hosted-distributable-deployment.md
+  - ../adr/0019-per-install-backups.md
   - ../product/prd/epic-00-foundation-and-platform.md
 ---
 
 # Environments and deployment
 
-TaxDesk runs one isolated stack per firm. This runbook covers the
-`development`, `staging`, and `production` environments required by TD-002.
-Each environment owns a separate managed PostgreSQL database, Hyperdrive
-binding, Worker/Pages project, and secret set. Nothing is shared between them.
+TaxDesk is self-hosted: every firm runs its own install, one Docker Compose
+project on its own server ([ADR 0018](../adr/0018-self-hosted-distributable-deployment.md)).
+CI builds and signs release images; it never deploys. An operator installs and
+upgrades each server with the `taxdesk` host CLI. Nothing is shared between
+installs: each has its own database, keys, backup bucket, Turnstile widget and
+Microsoft app registration redirect URI.
 
 ## Environment matrix
 
-| Concern | development | staging | production |
+| Concern | development | vendor staging | production (one per firm) |
 | --- | --- | --- | --- |
-| Purpose | Contributor workstation, synthetic data only | Pre-production verification, synthetic data only | Live firm data |
-| Worker name | `taxdesk-api` (local `wrangler dev`) | `taxdesk-api-staging` | `taxdesk-api-production` |
-| Worker config | `packages/api/wrangler.toml` (`[vars]`) | `[env.staging]` | `[env.production]` |
-| Pages project | local Vite dev server | `taxdesk-web-staging` | `taxdesk-web-production` |
-| Managed PostgreSQL | dedicated development database | dedicated staging database | dedicated production database |
-| Hyperdrive binding | `HYPERDRIVE` (development ID) | `HYPERDRIVE` (staging ID) | `HYPERDRIVE` (production ID) |
-| Secrets | local `.dev.vars` (git-ignored) | `wrangler secret put --env staging` | `wrangler secret put --env production` |
+| Purpose | Contributor workstation, synthetic data only | Proving each release candidate, synthetic data only | Live firm data |
+| Where | Developer machine | Vendor's own server, hostname on the vendor's domain | The firm's server |
+| How it runs | `pnpm dev:api` + `pnpm dev:web` | Install stack (`taxdesk install`) | Install stack (`taxdesk install`) |
+| PostgreSQL | `docker-compose.dev.yml` (PostgreSQL 17) or a development database | The install's own `postgres:17` container | The install's own `postgres:17` container |
+| Settings | root `.env` / `.env.local` (git-ignored) | `/opt/taxdesk/taxdesk.env` (root, `chmod 600`) | `/opt/taxdesk/taxdesk.env` (root, `chmod 600`) |
+| Image | none (source) | each `vX.Y.Z-rc.N`, then the final `vX.Y.Z` | final `vX.Y.Z` releases only |
 | `ENVIRONMENT` | `development` | `staging` | `production` |
 
-`ENVIRONMENT` and `RELEASE_VERSION` are public deployment metadata and are set
-in `[vars]`. They are the only configuration the health endpoint reads.
+`ENVIRONMENT` and `RELEASE_VERSION` are public deployment metadata. The image sets
+`RELEASE_VERSION` to its version; they are the only configuration the health
+endpoint reads.
 
 ## Isolation rules
 
-- Databases, Hyperdrive configurations, Worker/Pages projects, and secret sets
-  are created separately for each environment. Never point one environment at
-  another environment's database or secret.
-- Only `development` and `staging` may contain synthetic data. Real client data
-  appears in `production` only after the TD-709 restore rehearsal and TD-710
-  security review pass.
-- Pull-request and preview builds must not have access to production secrets. The workflow policy gate in `pnpm ci:workflows` rejects a `pull_request` workflow that enters an environment or references `secrets.*`; see [ci.md](ci.md).
-- Replace every `REPLACE_WITH_*_HYPERDRIVE_ID` placeholder before deploying.
+- Every install generates its own keys and has its own database, env file,
+  backup bucket and credentials, image pull token, Turnstile widget and OneDrive
+  redirect URI. Never copy an env file from one install to another.
+- Only development and vendor staging may contain data, and only synthetic data.
+  Real client data appears only in a firm's production install.
+- No workflow holds a server credential or connects to an install;
+  `pnpm ci:workflows` enforces it. Pull-request builds never read secrets. See
+  [ci.md](ci.md).
+- PostgreSQL in an install is reachable only on the Compose internal network;
+  administrators reach it through an SSH session on the server.
 
-## Managed PostgreSQL and Hyperdrive over TLS
-
-1. Provision a managed PostgreSQL database per environment with automated
-   encrypted backups and point-in-time recovery enabled.
-2. Create a least-privilege application role per database. It does not own the
-   schema and does not have superuser or `CREATEDB`/`CREATEROLE` rights.
-3. Create a Hyperdrive configuration per environment:
-
-   ```bash
-   pnpm exec wrangler hyperdrive create taxdesk-development \
-     --connection-string="postgres://<app-role>:<password>@<host>:5432/<database>?sslmode=require"
-   ```
-
-   Repeat with `taxdesk-staging` and `taxdesk-production`. Copy the returned
-   Hyperdrive ID into the matching binding in `packages/api/wrangler.toml`.
-
-4. TLS to the managed database is enforced on the Hyperdrive origin
-   connection: create and update the configuration with `sslmode=require`, and
-   `pnpm ci:db-posture` verifies the live session uses TLS. The Worker's own
-   connection to the Hyperdrive binding stays inside Cloudflare's network and
-   must **not** request TLS: Hyperdrive does not answer a client TLS handshake,
-   so `ssl: 'require'` there hangs every connection until the 30-second connect
-   timeout and every database-backed request returns `500`.
-   `HYPERDRIVE_EXECUTOR_OPTIONS` in `packages/api/src/dependencies.ts` sets
-   this, and a unit test guards it. Direct connections (migrations, CLIs,
-   posture checks) still default to `ssl: 'require'` in `createSqlExecutor`
-   and `createDatabaseClient`, so a non-TLS direct connection is rejected even
-   if the connection string omits a mode. Hyperdrive pools Worker connections
-   and exposes only the connection string through the binding; the credential
-   never enters source control or logs.
-
-### Local development
+## Local development
 
 `pnpm dev:api` runs the API as an ordinary Node.js process (`tsx watch`, port 8787;
 ADR 0018). The same server runs installs: it serves `/api/*`, `/health`, the built web
@@ -134,187 +111,209 @@ pnpm db:migrate:status
 See [`migrations.md`](migrations.md) for clean-database setup, checksum
 verification, add-a-migration steps, and the rollback policy.
 
-## Secret sets
+## Install stack (self-hosted, TD-009)
 
-Secrets are managed per environment with `wrangler secret put`; they are never
-committed and never returned by an API. Database access is supplied by the
-Hyperdrive binding. Epic 1 adds the identity values below; every environment
-gets its own values, and a missing value fails closed with `503` at the point of
-use instead of disabling the control.
+ADR 0018 runs TaxDesk as one Docker Compose project per firm, on the firm's own server.
+Operators install and upgrade it with the `taxdesk` host CLI; see
+[`../guides/install-and-upgrade.md`](../guides/install-and-upgrade.md).
+
+### Image
+
+`Dockerfile` at the repository root builds one multi-stage image. The build stage runs
+`pnpm install --frozen-lockfile` and bundles every entry point with esbuild; the runtime
+stage is `node:22-bookworm-slim` plus the PGDG `postgresql-client-17` (`pg_dump`,
+`pg_restore`, `psql`), has no `node_modules`, and runs as the non-root `node` user
+(UID 1000). Only `docs/training/` of the documentation enters the build context (the web
+build turns it into `/help/`); `.dockerignore` keeps `.env*`, `.dev.vars`, `.git` and
+build output out.
+
+```bash
+docker build --build-arg VERSION=1.2.3 -t taxdesk:1.2.3 .
+```
+
+| Path in the image | Purpose |
+| --- | --- |
+| `/app/api/server.js` | The Node server (`CMD`), listening on `0.0.0.0:8787`. |
+| `/app/web/` | Built web app and staff help (`WEB_DIST_DIR`). |
+| `/app/database/migrate.js` | `node /app/database/migrate.js up\|status\|verify`; reads the SQL and manifest from `/app/database/migrations` (`TAXDESK_MIGRATIONS_DIR`). |
+| `/app/api/cli/bootstrap.js`, `recover.js` | `auth:bootstrap` and `auth:recover`. |
+| `/app/platform/ops-cli.js` | Backup, restore and recovery operations (Epic 7). |
+| `/app/platform/taxdesk.js` | In-image installer CLI (`version` today; TD-010 to TD-012 add commands). |
+
+`VERSION` sets the `org.opencontainers.image.version` label and `RELEASE_VERSION`, which
+`/health` reports. The image `HEALTHCHECK` calls `/health` every 30 seconds.
+
+### Compose project
+
+`deploy/` is the install bundle, unpacked to `/opt/taxdesk` on the server:
+
+| File | Purpose |
+| --- | --- |
+| `deploy/compose.yml` | Services `app`, `postgres`, `caddy`, `backup`. |
+| `deploy/caddy/Caddyfile` | The TLS edge; imports `edge/<EDGE_MODE>-global.caddy` and `edge/<EDGE_MODE>-site.caddy`. |
+| `deploy/caddy/cloudflare-ips.caddy` | Cloudflare's published IPv4 and IPv6 ranges, used in `cloudflare` mode. |
+| `deploy/taxdesk.env.example` | Every install setting, with placeholders only. |
+
+The install's settings live in `/opt/taxdesk/taxdesk.env` (root-owned, `chmod 600`).
+Run Compose with `--env-file` so it also supplies the interpolated values:
+
+```bash
+cd /opt/taxdesk
+docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d postgres
+docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm app node /app/database/migrate.js up
+docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d
+```
+
+- **`app`** loads the env file. Compose sets `DATABASE_URL` (built from
+  `POSTGRES_PASSWORD`), `DATABASE_TLS=disable`, `APP_PUBLIC_URL=https://<TAXDESK_DOMAIN>`
+  and `CLIENT_IP_HEADER=X-TaxDesk-Client-IP`. It runs with a read-only root file system,
+  no Linux capabilities and `no-new-privileges`.
+- **`postgres`** is `postgres:17` on the `backend` network, which is `internal` (no route
+  out) and publishes no port. Data is in the `postgres-data` volume. It receives only
+  `POSTGRES_PASSWORD` from the env file. Administrators use an SSH session and
+  `docker compose exec postgres psql -U taxdesk`.
+- **`caddy`** publishes 80 and 443 (TCP and UDP) and receives only `TAXDESK_DOMAIN`,
+  `EDGE_MODE` and `ACME_EMAIL`. Certificates are kept in the `caddy-data` volume.
+- **`backup`** uses the same image. Its command is a placeholder until TD-012 adds the
+  scheduled export and alerts.
+
+### Edge modes and the client address
+
+| `EDGE_MODE` | TLS | Client address |
+| --- | --- | --- |
+| `direct` (default) | Caddy obtains a Let's Encrypt certificate for `TAXDESK_DOMAIN`. | The TCP peer. No proxy is trusted, so `X-Forwarded-For` and similar headers are ignored. |
+| `cloudflare` | The zone is proxied with SSL/TLS "Full (strict)"; Caddy still holds a Let's Encrypt certificate (HTTP-01 through the proxy). | `CF-Connecting-IP`, but only when the peer is in `cloudflare-ips.caddy` (`trusted_proxies` with `trusted_proxies_strict`). Caddy drops connections from public addresses outside those ranges. |
+
+In both modes Caddy sends the address to the app in exactly one header,
+`X-TaxDesk-Client-IP`, overwriting any value the client sent, and removes
+`CF-Connecting-IP`, `X-Real-IP` and `True-Client-IP`. The app reads only that header
+(`CLIENT_IP_HEADER`). The client address is correct only when Docker preserves the source
+address of published ports, as it does on a Linux host with its default iptables rules.
+Behind Docker Desktop every request appears to come from the Docker gateway. Update
+`cloudflare-ips.caddy` from <https://www.cloudflare.com/ips-v4> and `ips-v6` in a release.
+Evidence for the stack: [`td-009-install-stack.md`](../product/evidence/td-009-install-stack.md).
+
+## Install settings
+
+Every setting lives in the install's env file, written by `taxdesk install` from
+[`deploy/taxdesk.env.example`](../../deploy/taxdesk.env.example). Settings are never
+committed and never returned by an API. A missing value fails closed with `503` at the
+point of use instead of disabling the control. `pnpm ci:config-posture` fails CI when
+`compose.yml` uses a variable the example does not document, or the example holds a
+real-looking secret.
 
 | Name | Kind | Purpose |
 | --- | --- | --- |
-| `MFA_ENCRYPTION_KEY` | Worker secret | base64url 32-byte AES-256-GCM key that encrypts TOTP secrets. Generate with `openssl rand -base64 32 \| tr '+/' '-_' \| tr -d '='`. Losing it forces every user through `disable-mfa` recovery. |
-| `CLIENT_DATA_ENCRYPTION_KEY` | Worker secret | base64url 32-byte AES-256-GCM key that encrypts client CNIC/NTN values (Epic 2, [ADR 0004](../adr/0004-client-identifier-protection-and-visibility.md)). Generate like `MFA_ENCRYPTION_KEY`. Without it, client creation and identifier edits return `503`. |
-| `CLIENT_IDENTIFIER_INDEX_KEY` | Worker secret | A different base64url 32-byte key for the CNIC/NTN HMAC blind index (duplicate blocking and exact identifier search). Never rotate it without re-indexing every client. |
-| `TURNSTILE_SECRET_KEY` | Worker secret | Cloudflare Turnstile Siteverify secret, required once a login is throttled. |
-| `TURNSTILE_SITE_KEY` | `[vars]` | Public Turnstile site key returned to the browser with `turnstile_required`. |
-| `APP_ORIGIN` | `[vars]` | Optional comma-separated extra origins accepted by the mutation Origin check (the request origin is always allowed). |
-| `APP_PUBLIC_URL` | `[vars]` | Optional base URL for one-time activation/reset links; defaults to the request origin. Epic 4 also derives the OneDrive redirect URI from it (`<APP_PUBLIC_URL>/settings/storage/callback`), so storage connection needs it set. |
-| `STORAGE_TOKEN_ENCRYPTION_KEY` | Worker secret | base64url 32-byte AES-256-GCM key that encrypts document storage tokens and upload-session handles (Epic 4, [ADR 0006](../adr/0006-provider-neutral-document-storage.md)). Generate like `MFA_ENCRYPTION_KEY`. Without it, storage connection and uploads return `503`; losing it only requires an administrator to reconnect storage. |
-| `ONEDRIVE_CLIENT_ID` | `[vars]` | Application (client) ID of the environment's Microsoft app registration (Personal accounts). Each environment uses its own registration whose redirect URI is `<APP_PUBLIC_URL>/settings/storage/callback`. Without it, the storage page reports "not configured". |
-| `ONEDRIVE_CLIENT_SECRET` | Worker secret | Optional. Set only when the registration is a confidential web app; a public client relies on PKCE alone. |
-| `ONEDRIVE_AUTHORITY` | `[vars]` | Optional Microsoft identity tenant segment; defaults to `consumers` (Personal accounts). |
-| `DOCUMENT_MAX_UPLOAD_BYTES` | `[vars]` | Optional upload size limit in bytes; defaults to 262144000 (250 MiB). |
+| `TAXDESK_IMAGE` | setting | The pinned image, `ghcr.io/<owner>/taxdesk:<version>`. `taxdesk upgrade` changes it. Never `latest`. |
+| `TAXDESK_RELEASE_REPO` | setting | `<owner>/taxdesk`; the repository whose `release.yml` signature `taxdesk upgrade` verifies. |
+| `TAXDESK_DOMAIN`, `EDGE_MODE`, `ACME_EMAIL` | setting | Hostname, `direct` or `cloudflare`, and the Let's Encrypt contact. |
+| `POSTGRES_PASSWORD` | secret | Password of the install's `taxdesk` database role (generated). |
+| `MFA_ENCRYPTION_KEY` | secret | base64url 32-byte AES-256-GCM key that encrypts TOTP secrets (generated). Losing it forces every user through `disable-mfa` recovery. |
+| `CLIENT_DATA_ENCRYPTION_KEY` | secret | base64url 32-byte AES-256-GCM key that encrypts client CNIC/NTN values ([ADR 0004](../adr/0004-client-identifier-protection-and-visibility.md)). Without it, client creation and identifier edits return `503`. |
+| `CLIENT_IDENTIFIER_INDEX_KEY` | secret | A different base64url 32-byte key for the CNIC/NTN HMAC blind index. Never rotate it without re-indexing every client. |
+| `STORAGE_TOKEN_ENCRYPTION_KEY` | secret | base64url 32-byte key that encrypts document storage tokens and upload-session handles ([ADR 0006](../adr/0006-provider-neutral-document-storage.md)). Losing it only requires an administrator to reconnect storage. |
+| `BACKUP_ENCRYPTION_KEY` | secret | base64url 32-byte key for export archives. Keep an offline copy: without it no export can be restored. |
+| `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | setting, secret | The install's own Cloudflare Turnstile widget for the install's hostname, required once a login is throttled. |
+| `ONEDRIVE_CLIENT_ID` | setting | Application (client) ID of the Microsoft app registration (Personal accounts). Register the redirect URI `https://<TAXDESK_DOMAIN>/settings/storage/callback`. Without it, the storage page reports "not configured". |
+| `ONEDRIVE_CLIENT_SECRET` | secret | Optional; only for a confidential web app registration. A public client relies on PKCE alone. |
+| `ONEDRIVE_AUTHORITY` | setting | Optional Microsoft identity tenant segment; defaults to `consumers`. |
+| `DOCUMENT_MAX_UPLOAD_BYTES` | setting | Optional upload limit in bytes; defaults to 262144000 (250 MiB). |
+| `APP_ORIGIN` | setting | Optional comma-separated extra origins accepted by the mutation Origin check. |
+| `DATABASE_POOL_MAX` | setting | Optional pool size, default 10. |
+| `TAXDESK_IMAGE_REPOSITORY` | setting | `ghcr.io/<owner>/taxdesk`; `taxdesk upgrade <version>` pins `TAXDESK_IMAGE` to the verified digest in this repository. |
+| `TAXDESK_REGISTRY_USERNAME`, `TAXDESK_REGISTRY_TOKEN` | setting, secret | The install's own read-only, revocable image pull account and token. |
+| `BACKUP_S3_*` | setting, secret | The install's S3-compatible backup target: endpoint, region, bucket, and an upload-only access key and secret. The credential must not be able to delete or overwrite. |
+| `BACKUP_TIME`, `BACKUP_RETENTION_DAYS` | setting | Daily export time in the firm timezone (default 02:00) and the retention recorded in the manifest (at least 35 days, enforced by the bucket). |
+| `ALERT_CHANNEL`, `ALERT_EMAIL_TO`, `ALERT_WEBHOOK_URL` | setting, secret | Where install alerts go: `email`, `webhook`, or both. A webhook URL is a secret. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | setting, secret | SMTP relay for email alerts (STARTTLS or implicit TLS, AUTH PLAIN). |
+| `BACKUP_MAX_AGE_HOURS`, `ALERT_DISK_MIN_FREE_PERCENT`, `ALERT_CERT_MIN_DAYS` | setting | Alert thresholds for a stale export, low disk space, and certificate expiry; `taxdesk doctor` uses the same values. |
+| `TAXDESK_TLS_CHECK_ADDRESS` | setting | Optional address the certificate check connects to instead of the public hostname. |
 
-Epic 7 adds no Worker secret. The independent backup export (TD-707) runs in
-GitHub Actions in the protected `staging` environment and needs these values
-there (later the same names in `production`):
+Compose sets `DATABASE_URL`, `DATABASE_TLS`, `HOST`, `PORT`, `APP_PUBLIC_URL`
+(`https://<TAXDESK_DOMAIN>`) and `CLIENT_IP_HEADER`. The `backup` service keeps the
+latest local manifest, alert state and the upgrade record in the `taxdesk-state`
+volume. The backup target and alert channel are described in
+[`../guides/backup-and-restore.md`](../guides/backup-and-restore.md). Generate a key by
+hand, if ever needed, with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`.
 
-| Name | Kind | Purpose |
-| --- | --- | --- |
-| `BACKUP_ENCRYPTION_KEY` | Environment secret | base64url 32-byte AES-256-GCM key for export archives. Generate like `MFA_ENCRYPTION_KEY`, and keep a copy in the operator's offline key store: without it no export can be restored. |
-| `STAGING_BACKUP_DATABASE_URL` | Environment secret | Connection string `pg_dump` uses (TLS required). A read-only role with `SELECT` on all tables and sequences is enough. |
-| `BACKUP_R2_API_TOKEN` | Environment secret | Cloudflare API token limited to object read/write on the backup bucket. |
-| `CLOUDFLARE_ACCOUNT_ID` | Environment secret | Already used by deploys. |
-| `BACKUP_BUCKET` | Environment variable | R2 bucket name; objects are written under `<environment>/`. Configure a 35-day lifecycle rule. |
-| `PG_CLIENT_MAJOR` | Environment variable | Optional PostgreSQL client major version for `pg_dump` (default 17); must be ≥ the server's. |
-
-See [`../guides/backup-and-restore.md`](../guides/backup-and-restore.md).
-
-The first administrator is created with `pnpm auth:bootstrap`, and lockouts are
-recovered with `pnpm auth:recover`; both need the environment's `DATABASE_URL`.
-See [`../guides/administrator-recovery.md`](../guides/administrator-recovery.md).
+The first administrator is created by `taxdesk install` (which runs
+`auth:bootstrap`), and lockouts are recovered with `auth:recover`. See
+[`../guides/administrator-recovery.md`](../guides/administrator-recovery.md).
 
 The OneDrive grant is delegated `Files.ReadWrite.AppFolder` + `offline_access`, so
 TaxDesk can only see its own app folder. Connect it from **Settings → Storage** as
 an administrator after the values above are set.
 
-The TD-005 OneDrive feasibility spike deliberately adds **no** Worker secret. It
-runs on an operator workstation as a local CLI, is a public client using
-PKCE (so it has no client secret), and holds tokens in memory only. Its
-configuration comes from CLI flags and these local, non-secret variables:
+The TD-005 OneDrive feasibility spike adds **no** install setting. It runs on an
+operator workstation as a local CLI, is a public client using PKCE (so it has no
+client secret), and holds tokens in memory only. Its configuration comes from CLI
+flags and these local, non-secret variables:
 
 | Variable | Purpose |
 | --- | --- |
 | `TAXDESK_MS_GRAPH_CLIENT_ID` | Application (client) ID of the non-production spike registration |
 | `TAXDESK_SPIKE_OPERATOR` | Name recorded in the committed evidence file |
 
-See [`../guides/onedrive-spike.md`](../guides/onedrive-spike.md). Do not put a
-Graph client secret, refresh token, or access token in `.dev.vars`, `.env`, or a
-Worker secret for the spike.
+See [`../guides/onedrive-spike.md`](../guides/onedrive-spike.md). Do not put a Graph
+client secret, refresh token, or access token in `.env` or an install's env file for
+the spike.
 
-```bash
-pnpm exec wrangler secret list --env staging
-pnpm exec wrangler secret put <SECRET_NAME> --env staging
-```
+## Releases and upgrades
 
-For local development, copy `packages/api/.dev.vars.example` to
-`packages/api/.dev.vars` (git-ignored) and use only non-confidential test
-values.
+CI publishes releases; operators deploy them:
 
-## Deployment
+1. A `vX.Y.Z-rc.N` tag publishes a signed candidate image and bundle
+   ([`ci.md`](ci.md#release-workflow)).
+2. The vendor upgrades vendor staging with `taxdesk upgrade X.Y.Z-rc.N`, then
+   runs `pnpm ci:staging-smoke --url https://<vendor-staging-host> --release X.Y.Z-rc.N`.
+3. When the candidate passes, the vendor tags `vX.Y.Z` from the same commit.
+4. Each firm's operator runs `taxdesk upgrade X.Y.Z`, which verifies the image
+   signature, takes an encrypted backup, runs the migrations as a one-off
+   container and waits for `/health`; `taxdesk rollback` undoes it.
 
-### Automated staging deployment
+The full procedure, including per-install pull tokens, is in
+[`../guides/release.md`](../guides/release.md); installing and upgrading a server
+is in [`../guides/install-and-upgrade.md`](../guides/install-and-upgrade.md), and
+onboarding a new firm in
+[`../guides/new-firm-onboarding.md`](../guides/new-firm-onboarding.md). Record every
+install in the [fleet inventory](../guides/fleet-inventory-template.md).
 
-A successful `CI` run on a `main` push deploys staging automatically through
-`.github/workflows/deploy-staging.yml`. The workflow applies migrations, verifies
-database and recovery posture, deploys the API Worker and Pages app, then runs a
-same-origin smoke check. It runs in the protected `staging` GitHub environment,
-never for a pull request, and checks out the exact commit SHA that passed CI.
+### Scheduled job
 
-A manual dispatch must supply a full 40-character commit SHA; a branch name is
-rejected. See [`ci.md`](ci.md) for the required environment secrets and
-variables, the posture evidence contract, and the rollback procedure.
-
-### API Worker
-
-```bash
-# Local development: see "Local development" above (`pnpm dev:api`).
-
-# Staging then production. Apply migrations before each deploy (see
-# migrations.md) and confirm the target is current.
-DATABASE_URL="postgres://<app-role>:<password>@<host>:5432/<database>?sslmode=require" \
-  pnpm db:migrate
-DATABASE_URL="postgres://<app-role>:<password>@<host>:5432/<database>?sslmode=require" \
-  pnpm db:migrate:status --check
-
-pnpm exec wrangler deploy --config packages/api/wrangler.toml --env staging
-pnpm exec wrangler deploy --config packages/api/wrangler.toml --env production
-```
-
-Set `RELEASE_VERSION` in the matching `wrangler.toml` environment before a
-manual deploy so the health endpoint reports the released build. The automated
-staging workflow overrides it with the deployed commit
-(`pnpm deploy:api:staging --var RELEASE_VERSION:$DEPLOY_SHA`), so the running
-staging health response always identifies the verified commit.
-
-### Scheduled job (cron trigger)
-
-The API Worker also has a `scheduled` handler (Epic 10). `packages/api/wrangler.toml`
-declares one cron trigger, `5 19 * * *`, at the top level and in `[env.staging]`
-and `[env.production]`. Cron times are UTC, so it runs daily at 00:05
-`Asia/Karachi`. Each run opens any missing monthly sales tax return case for the
-current period and records itself in `sales_tax_job_runs`; a missed or failed run
-is repaired by the next day's run. `wrangler deploy` registers the trigger with the
-Worker, so no extra step is needed. The Node.js server (ADR 0018) runs the same job from
-an in-process timer at 00:05 `Asia/Karachi`, so locally it runs while `pnpm dev:api` is
-running; a day missed while the process was down is repaired by the next run. To run it
-now, press **Run now** on Firm settings.
+The Node.js server runs the monthly sales tax job (Epic 10) from an in-process timer
+every day at 00:05 `Asia/Karachi`. Each run opens any missing monthly sales tax return
+case for the current period and records itself in `sales_tax_job_runs`; a day missed
+while the process was down is repaired by the next run. Locally it runs while
+`pnpm dev:api` is running. To run it now, press **Run now** on Firm settings.
 
 Check runs on the Firm settings page (Monthly sales tax returns) or in the
 `sales_tax_job_run` audit events. The page warns when no run has succeeded for 48
 hours; an administrator can press **Run now** to recover.
 
-### Web application (Cloudflare Pages)
+### Web application and staff help
 
-The Pages Function at `packages/web/functions/[[path]].ts` proxies same-origin
-`/health` and `/api/*` requests to the Hono Worker bound as `API`.
-`packages/web/public/_routes.json` limits Function invocation to those paths and
-`/help`, so static application routes are still served directly by Pages. The
-browser never connects to PostgreSQL or a storage provider directly.
+The same Node.js process serves the built web app from `WEB_DIST_DIR`: static assets,
+and the app shell for every client-side route. `/api/*` and `/health` are never answered
+by the web routes, so an unknown API path stays a JSON 404. The browser never connects
+to PostgreSQL or a storage provider directly. The app sends every security header
+(content security policy, `X-Frame-Options`, `X-Content-Type-Options`, referrer,
+permissions and opener policies, and HSTS over HTTPS) from Hono middleware
+(`packages/api/src/middleware/security.ts`), which is their single source of truth.
 
 `/help/` is the staff help bundle (TD-806). The web build generates it into
 `dist/help/` from `docs/training/` (`packages/web/build/help-site.ts`). Only the
 staff guides, the glossary, and the staff part of troubleshooting are included.
-For every `/help` request, the Function sends the request's cookie to
+For every `/help` request, the server checks the request's cookie with
 `GET /api/v1/auth/session`:
 
 | Session check result | Help response |
 | --- | --- |
-| `200` | The page, with `Cache-Control: private, no-cache`, `Vary: Cookie`, and the same security headers as `public/_headers` |
+| `200` | The page, with `Cache-Control: private, no-cache`, `Vary: Cookie`, and the web security headers |
 | `401` or `403` | `303` to `/?returnTo=<help path>`. The app returns the user to that page after sign-in |
-| Any other status, an unreachable API, or no binding | `503`. The page is never served without a confirmed session |
+| Any other status or an unreachable API | `503`. The page is never served without a confirmed session |
 
-Pages does not apply `_headers` to Function responses, so the Function sets the
-security headers itself. A unit test fails if its copy differs from `_headers`.
-
-`packages/web/wrangler.toml` declares the service binding per deployment target:
-
-| Pages target | Branch | `API` service binding |
-| --- | --- | --- |
-| Local/development | local | `taxdesk-api` |
-| Staging | `staging` preview | `taxdesk-api-staging` |
-| Production | `main` production | `taxdesk-api-production` |
-
-Deploy the two web environments with the repository commands:
-
-```bash
-# Build, include functions/, and deploy the staging preview binding.
-pnpm deploy:web:staging
-
-# Build, include functions/, and deploy the production binding.
-pnpm deploy:web:production
-```
-
-The commands run `wrangler` inside `packages/web` (via `pnpm --filter
-@taxdesk/web exec`) so Pages resolves the `dist` output, the `functions/`
-directory, and the `wrangler.toml` service-binding configuration from that
-package rather than relying on a `--cwd` global flag. If a Pages project uses a
-different production branch, pass its branch to `wrangler pages deploy`; the
-binding must still point at the matching Worker.
-
-Verify the deployed walking skeleton from the Pages host:
-
-```bash
-curl -fsS https://<pages-host>/health | jq -e \
-  '.environment == "staging" and (.requestId | length > 0)'
-curl -fsS https://<pages-host>/api/v1/app-info | jq -e '.name == "TaxDesk API"'
-```
-
-Both requests must return the Worker response without a cross-origin browser
-request. A missing or misconfigured `API` binding returns a safe `503` Problem
-Details response instead of falling through to a static 404.
+Verify a running install from outside with `pnpm ci:staging-smoke`
+([`ci.md`](ci.md#install-smoke-check)).
 
 ## Health contract
 
@@ -342,44 +341,38 @@ tokens, and raw exception messages cannot be added accidentally. Unhandled
 errors are logged as structured JSON containing only the event name, request ID,
 and error class; raw errors and secrets are never serialized.
 
-### Verify on staging and production
+### Verify on vendor staging and a firm's install
 
 ```bash
 # 1. The payload contains the expected environment and version.
-curl -fsS https://<api-host>/health | jq -e \
+curl -fsS https://<install-host>/health | jq -e \
   '.environment == "staging" and (.releaseVersion | length > 0) and (.requestId | length > 0)'
 
 # 2. The payload exposes the three allowed keys and nothing else.
-curl -fsS https://<api-host>/health | jq -e \
+curl -fsS https://<install-host>/health | jq -e \
   '(keys | sort) == ["environment","releaseVersion","requestId"]'
 
 # 3. No secrets, database names, connection details, or infrastructure hosts.
-curl -fsS https://<api-host>/health | grep -Eiv \
+curl -fsS https://<install-host>/health | grep -Eiv \
   'password|secret|postgres|taxdesk_(development|staging|production)|internal|\.example|\.internal'
 ```
 
 The same assertions run in the automated suite:
 `packages/api/src/index.test.ts` asserts the exact key set and that a payload
-built from bindings containing a database URL, a Hyperdrive connection string,
-and a client secret never appears in the response, while
+built from configuration containing a database URL and a client secret never
+appears in the response, while
 `packages/shared/src/health.test.ts` rejects unknown fields.
 
 ## Recovery and backup posture
 
-Staging must have automated encrypted backups, point-in-time recovery, an
-independent encrypted export stored outside the database provider, and an
-operator alert on failed recovery checks. `pnpm ci:db-posture` verifies the live
-TLS session and least-privilege database role; `pnpm ci:backup-check` validates
-the operator-recorded coverage and export evidence. The daily `Platform posture`
-workflow re-runs the check and opens an operator issue when it fails. The
-evidence contract and runbook live in [`ci.md`](ci.md).
+Each install backs itself up ([ADR 0019](../adr/0019-per-install-backups.md)): the
+`backup` service writes a daily encrypted export to the firm's own S3-compatible
+bucket, whose credential can upload but not delete or overwrite, with retention or
+object lock of at least 35 days. A failed or stale export, low disk space and an
+expiring certificate alert the install's configured channel and appear in
+`taxdesk doctor`. Restores follow
+[`../guides/backup-and-restore.md`](../guides/backup-and-restore.md) and are verified
+with `restore-verify`. `taxdesk upgrade` takes an encrypted backup before every upgrade
+and stops if it fails.
 
-The daily `Independent backup export` workflow (TD-707) writes an encrypted
-`pg_dump` archive and manifest to R2, and `Platform posture` also runs
-`pnpm ci:backup-verify` against the latest manifest. Restores follow
-[`../guides/backup-and-restore.md`](../guides/backup-and-restore.md) and are
-verified with `pnpm ops:restore-verify`.
-
-Do not deploy staging while the posture gate fails. Real client data remains
-forbidden in staging; the restore rehearsal is TD-708 and the production
-readiness decision is TD-710.
+Real client data remains forbidden on vendor staging.

@@ -107,7 +107,7 @@ function copyEvent(event: AuditEventRecord): AuditEventRecord {
 
 /**
  * Test repositories with the same observable contract as the PostgreSQL
- * implementations. They are only imported by tests, never by the Worker entry.
+ * implementations. They are only imported by tests, never by the server entry.
  */
 export function createInMemoryRepositories(): InMemoryRepositories {
   const state: InMemoryState = {

@@ -1,29 +1,38 @@
 ---
 title: TaxDesk technical architecture
 status: accepted
-version: 1.0
+version: 2.0
 owners: [engineering]
-last_reviewed: 2026-10-25
+last_reviewed: 2026-12-05
 related:
   - ../taxdesk-implementation-plan.md
   - data-model.md
+  - environments.md
+  - ../adr/0018-self-hosted-distributable-deployment.md
+  - ../adr/0019-per-install-backups.md
 ---
 
 # Technical architecture
 
 ## System map
 
+One install per firm, on the firm's own server
+([ADR 0018](../adr/0018-self-hosted-distributable-deployment.md)):
+
 ```text
-React web application on Cloudflare Pages
-        │ same-origin HTTPS requests
-        ▼
-Cloudflare Worker / Hono API
-  ├── authentication
-  ├── permission middleware
-  ├── domain services
-  ├── repositories ──────────────► Hyperdrive ─────────► Managed PostgreSQL
-  ├── document storage port ─────► OneDrive adapter (first provider)
-  └── audit, idempotency, logs
+Browser ── HTTPS ──► Caddy (TLS; direct or Cloudflare-proxied edge)
+                       │ one client-IP header (X-TaxDesk-Client-IP)
+                       ▼
+                     app container: one Node.js process (Hono)
+                       ├── React web app and staff help (same origin)
+                       ├── authentication and permission middleware
+                       ├── domain services
+                       ├── repositories ─────► PostgreSQL 17 container
+                       │                       (internal network only)
+                       ├── document storage port ─► OneDrive adapter
+                       ├── daily sales tax job (in-process timer)
+                       └── audit, idempotency, logs
+                     backup container ──► the firm's own S3-compatible bucket
 ```
 
 ## Module boundaries
@@ -40,7 +49,7 @@ Cloudflare Worker / Hono API
 ## Non-negotiable boundaries
 
 - Authorization is based on the authenticated user's assigned roles and permissions; requests do not supply an authorization scope.
-- The web client never connects to PostgreSQL or provider integrations directly; it uses only the authenticated Worker API.
+- The web client never connects to PostgreSQL or provider integrations directly; it uses only the authenticated API.
 - All money, workflow transitions, and mutable records are committed by the API.
 - Every mutating request carries a request ID; material changes also produce an append-only audit event.
 - Repositories use PostgreSQL, but service interfaces are database-agnostic.
@@ -50,11 +59,33 @@ Cloudflare Worker / Hono API
 
 ## Deployment topology
 
-- Local development runs the React application and Worker API on the developer workstation against a dedicated managed development PostgreSQL database. The development database contains only synthetic data and is separate from staging and production.
-- Production runs the React application on Cloudflare Pages and the Hono API on Cloudflare Workers. PostgreSQL is a separately managed production database.
-- `development`, `staging`, and `production` each have separate configuration, PostgreSQL databases, secrets, and storage connections. Staging is an isolated deployment and uses synthetic data only.
-- Hyperdrive manages pooled Worker-to-database connections. The managed database accepts only TLS connections using its least-privilege application credential; network access is restricted to approved Cloudflare connectivity whenever the provider supports it.
-- Database migrations are forward-only and applied in CI before application deployment.
+- Each firm runs its own install: one Docker Compose project on its own server
+  with `app` (the TaxDesk image), `postgres:17`, `caddy` and `backup`
+  ([ADR 0018](../adr/0018-self-hosted-distributable-deployment.md)). There is
+  no shared hosting and no `organization_id`: one install serves exactly one firm.
+- The `app` container runs one Node.js process that serves `/api/*`, `/health`,
+  the built web app and the session-gated staff help from the same origin,
+  sends every security header itself, and runs the daily sales tax job from an
+  in-process timer. It runs as a non-root user with a read-only filesystem.
+- PostgreSQL is reachable only on the Compose internal network; it publishes no
+  port. The app uses one shared connection pool.
+- Caddy terminates TLS. In `direct` edge mode it obtains Let's Encrypt
+  certificates; in `cloudflare` edge mode the firm's zone is proxied by
+  Cloudflare with Full (strict) TLS and Caddy trusts `CF-Connecting-IP` only
+  from Cloudflare's ranges. Either way the app reads the client address only
+  from the one header Caddy sets.
+- Local development runs the Vite web app and the Node API dev server
+  (`pnpm dev:api`) against local PostgreSQL 17 (`docker-compose.dev.yml`) or a
+  dedicated development database with synthetic data only.
+- Vendor staging is an ordinary install on the vendor's own server, used to
+  prove each release candidate before it is promoted. It uses synthetic data only.
+- Releases are signed images published by CI; CI never deploys. An operator
+  upgrades each install with `taxdesk upgrade <version>`, which verifies the
+  signature, backs up first and runs the forward-only migrations as a one-off
+  container before replacing the app ([release runbook](../guides/release.md)).
 - Feature flags protect incomplete or pilot-only capabilities.
-- The managed database must provide automated encrypted backups and point-in-time recovery. An encrypted, independent logical export is retained outside the database provider.
-- Backup success, database recovery coverage, Worker health, Pages deployment health, and suspicious authentication activity are monitored and alert an operator on failure.
+- Each install's `backup` service writes a daily encrypted export to the firm's
+  own S3-compatible bucket with retention or object lock
+  ([ADR 0019](../adr/0019-per-install-backups.md)).
+- A failed or stale backup, low disk space and certificate expiry alert the
+  install's configured email or webhook channel and appear in `taxdesk doctor`.

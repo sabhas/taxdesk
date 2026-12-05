@@ -43,7 +43,7 @@ The migration contracts live in `@taxdesk/database`, not `@taxdesk/shared`,
 because migrations are an operator and CI concern that must never become a
 browser or public API contract. The runner is exported as
 `@taxdesk/database/migrations`; the root `@taxdesk/database` entry stays free of
-Node-only `fs`/`crypto` code so it remains safe for the Worker client.
+Node-only `fs`/`crypto` code so it remains safe to bundle into the API.
 
 ## Migration ledger
 
@@ -145,30 +145,33 @@ throwaway database. Every other connection keeps TLS required, so staging and
 production cannot silently downgrade. Never place real client data in
 development or staging.
 
-## Staging application and CI
+## Installs and CI
 
-Migrations are applied to the target database **before** the API and web
-deployments run, in this order:
+On an install, `taxdesk upgrade <version>` applies migrations: it verifies the
+signed image, takes an encrypted backup, runs the migrations from the new image
+as a one-off container against the install's database, and only then starts the
+new app and waits for `/health`. `taxdesk rollback` restores the pre-upgrade
+backup and the previous image if needed. See
+[`../guides/install-and-upgrade.md`](../guides/install-and-upgrade.md).
+
+Against any other database, apply and check migrations in this order:
 
 ```bash
-# 1. Apply forward-only migrations using the environment's secret.
-DATABASE_URL="postgres://<app-role>:<password>@<host>:5432/<database>?sslmode=require" \
+# 1. Apply forward-only migrations.
+DATABASE_URL="postgres://<role>:<password>@<host>:5432/<database>?sslmode=require" \
   pnpm db:migrate
 
-# 2. Confirm the target is current before deploying the application.
-DATABASE_URL="postgres://<app-role>:<password>@<host>:5432/<database>?sslmode=require" \
+# 2. Confirm the target is current before starting the application.
+DATABASE_URL="postgres://<role>:<password>@<host>:5432/<database>?sslmode=require" \
   pnpm db:migrate:status --check
-
-# 3. Deploy the Worker and Pages application (see environments.md).
 ```
 
 CI runs both migration gates. The `Quality gates` job runs
 `pnpm db:migrate:verify` — the checksum gate below — and the
 `Clean database migrations` job starts a disposable PostgreSQL service, applies
 every migration with `pnpm db:migrate`, confirms `pnpm db:migrate:status --check`,
-and runs `pnpm test:migrations`. The staging deployment holds
-`STAGING_DATABASE_URL` in the protected `staging` environment and applies
-migrations before deploying the Worker and Pages app. See [`ci.md`](ci.md).
+and runs `pnpm test:migrations`. No workflow connects to an install's database.
+See [`ci.md`](ci.md).
 
 ## CI checksum protection
 

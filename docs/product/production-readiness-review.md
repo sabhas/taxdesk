@@ -43,10 +43,10 @@ Source: [`status.md`](status.md) and each epic's PRD checkboxes.
 
 | Item | Required evidence | State |
 | --- | --- | --- |
-| Managed backups and PITR | Current `PLATFORM_POSTURE_EVIDENCE_JSON`, `ci:backup-check` green | Operator-attested for staging; confirm on the first CI-driven run |
-| Independent encrypted export | `backup-export.yml` green for 3 consecutive days; `ci:backup-verify` green in `platform-posture.yml` | Not yet run: needs `BACKUP_ENCRYPTION_KEY`, `STAGING_BACKUP_DATABASE_URL`, `BACKUP_R2_API_TOKEN`, `vars.BACKUP_BUCKET`, R2 bucket and lifecycle rule |
+| Install backups | `taxdesk doctor` exits `0` on vendor staging and reports a fresh, verified nightly backup (ADR 0019) | Not yet run on vendor staging |
+| Off-site encrypted copy | The install's off-site copy succeeds for 3 consecutive nights and `ci:backup-verify` passes on its manifest | Not yet run: needs the install's backup key and off-site target |
 | Restore rehearsal | Completed [evidence form](../guides/backup-and-restore.md#evidence-form) and `restore-evidence.json` within the four-hour RTO, in an isolated environment | Tooling proven in a local dry run only |
-| Monitoring and alerting | Posture and export jobs open issues on failure; a deliberate failure was seen to alert | Workflows committed; alert test pending |
+| Monitoring and alerting | The install's own alerts fire on a failed backup or health check; a deliberate failure was seen to alert | Alert test pending |
 | OneDrive health | Storage connection `healthy` on staging; reconciliation run with no missing documents | Pending Epic 4 staging setup |
 | Migration sign-off | Signed [rehearsal checklist](../guides/migration-rehearsal.md) | Pending |
 | Security review | [Security review](security-review-2026-11.md) signed; no open critical or high finding | No critical/high open; sign-off pending |

@@ -37,7 +37,7 @@ describe('HealthSchema', () => {
       releaseVersion: '1.0.0',
       requestId: 'req-123',
       databaseName: 'taxdesk_production',
-      hyperdrive: 'postgres://user:pass@db.internal:5432/taxdesk',
+      databaseUrl: 'postgres://user:pass@db.internal:5432/taxdesk',
     });
     expect(result.success).toBe(false);
   });

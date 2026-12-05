@@ -1,0 +1,62 @@
+#cloud-config
+# TaxDesk server bootstrap for Ubuntu 24.04 LTS (ADR 0018 decision 7, TD-010).
+#
+# Paste as the server's "user data" when creating it. Replace the three
+# <placeholders> first. It creates the deploy user with the operator's key,
+# then runs infra/provision.sh from the release bundle, which does everything
+# else (SSH by key only, automatic security updates, firewall, Docker, cosign,
+# /opt/taxdesk). It contains no secret: TaxDesk's settings and keys are created
+# later by `sudo taxdesk install`, on the server.
+#
+# The release bundle comes from a private GitHub repository, so cloud-init
+# cannot download it without a token. Copy it to the server instead:
+#
+#   scp taxdesk-<version>-bundle.tar.gz taxdesk@<server>:/tmp/
+#
+# The runcmd below waits up to 30 minutes for that file, checks its SHA-256
+# (from the release page) and provisions. Running provision.sh again by hand
+# later changes nothing.
+
+users:
+  - name: taxdesk
+    shell: /bin/bash
+    groups: [sudo]
+    sudo: 'ALL=(ALL) NOPASSWD:ALL'
+    lock_passwd: true
+    ssh_authorized_keys:
+      - <operator SSH public key, e.g. ssh-ed25519 AAAA... operator@vendor>
+
+ssh_pwauth: false
+disable_root: true
+package_update: true
+packages:
+  - ca-certificates
+  - curl
+
+write_files:
+  - path: /usr/local/sbin/taxdesk-first-provision
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      bundle=/tmp/taxdesk-bundle.tar.gz
+      expected='<bundle SHA-256 from the release page>'
+      edge_mode='<direct or cloudflare>'
+      for _ in $(seq 1 180); do
+        found="$(ls /tmp/taxdesk-*-bundle.tar.gz 2>/dev/null | head -n 1 || true)"
+        [ -n "$found" ] && break
+        sleep 10
+      done
+      [ -n "${found:-}" ] || { echo 'No bundle in /tmp; run infra/provision.sh by hand.'; exit 1; }
+      cp "$found" "$bundle"
+      echo "$expected  $bundle" | sha256sum --check --status || { echo 'Bundle checksum mismatch.'; exit 1; }
+      rm -rf /root/taxdesk-bundle && mkdir -p /root/taxdesk-bundle
+      tar -xzf "$bundle" -C /root/taxdesk-bundle
+      provision="$(find /root/taxdesk-bundle -path '*/infra/provision.sh' | head -n 1)"
+      key="$(head -n 1 /home/taxdesk/.ssh/authorized_keys)"
+      bash "$provision" --edge-mode "$edge_mode" --deploy-user taxdesk --ssh-key "$key"
+
+runcmd:
+  - [bash, -c, '/usr/local/sbin/taxdesk-first-provision > /var/log/taxdesk-provision.log 2>&1']
+
+final_message: 'TaxDesk server ready for provisioning; see /var/log/taxdesk-provision.log'

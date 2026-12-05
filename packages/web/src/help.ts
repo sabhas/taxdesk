@@ -2,7 +2,7 @@ import { ROUTE_PATHS } from './routes.js';
 
 /**
  * TD-806: the staff help bundle, built from `docs/training/` and served by the
- * Pages Function at `/help/` to signed-in sessions only.
+ * Node server at `/help/` to signed-in sessions only.
  */
 export const HELP_HOME = '/help/';
 

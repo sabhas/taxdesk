@@ -22,9 +22,10 @@
 
           <h2 id="one-firm">One deployment serves one firm</h2>
           <p>
-            Each firm gets its own TaxDesk stack: its own database, Worker, web project, secrets,
-            and OneDrive connection. Records have no "organisation" field, and nothing is shared
-            between firms or between environments.
+            Each firm gets its own TaxDesk install on its own server: its own database, keys,
+            backups, and OneDrive connection. Records have no "organisation" field, and nothing is
+            shared between firms or between environments. The vendor runs one more install as
+            vendor staging.
           </p>
 
           <h2 id="request-path">How a request travels</h2>
@@ -32,72 +33,74 @@
             <svg viewBox="0 0 860 400" role="img" aria-labelledby="arch-title arch-desc">
               <title id="arch-title">TaxDesk request path</title>
               <desc id="arch-desc">
-                The browser loads the web app from Cloudflare Pages. Requests to /api and /health
-                go to a Pages Function, which forwards them over a service binding to the API
-                Worker. The Worker reaches PostgreSQL through Hyperdrive over TLS and reaches
-                OneDrive through Microsoft Graph. Operators run command-line tools directly
-                against PostgreSQL, and GitHub Actions writes encrypted backups to R2.
+                The browser connects over HTTPS to Caddy on the firm's server, optionally through
+                the Cloudflare proxy. Caddy passes requests to the app container, one Node.js
+                process that serves the web app, the staff help and the API. The app reaches the
+                install's own PostgreSQL container on an internal network, and reaches OneDrive
+                through Microsoft Graph. The backup container writes encrypted exports to the
+                firm's own S3-compatible bucket. Operators run the taxdesk command on the server.
+                GitHub Actions only publishes signed release images, which the install pulls.
               </desc>
               <defs>
                 <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
                   <path d="M0,0 L10,5 L0,10 z" class="d-arrow" />
                 </marker>
               </defs>
-              <rect x="10" y="20" width="580" height="250" rx="12" class="d-zone" />
-              <text x="24" y="40" class="d-zone-label">CLOUDFLARE</text>
+              <rect x="210" y="20" width="400" height="260" rx="12" class="d-zone" />
+              <text x="224" y="40" class="d-zone-label">FIRM'S SERVER (DOCKER COMPOSE)</text>
 
-              <rect x="40" y="70" width="150" height="70" rx="9" class="d-box ext" />
-              <text x="115" y="100" text-anchor="middle" class="d-text">Staff browser</text>
-              <text x="115" y="118" text-anchor="middle" class="d-sub">React web app</text>
+              <rect x="20" y="70" width="150" height="70" rx="9" class="d-box ext" />
+              <text x="95" y="100" text-anchor="middle" class="d-text">Staff browser</text>
+              <text x="95" y="118" text-anchor="middle" class="d-sub">React web app</text>
 
-              <rect x="240" y="60" width="160" height="90" rx="9" class="d-box" />
-              <text x="320" y="88" text-anchor="middle" class="d-text">Cloudflare Pages</text>
-              <text x="320" y="106" text-anchor="middle" class="d-sub">static app + Pages Function</text>
-              <text x="320" y="122" text-anchor="middle" class="d-sub">/api/* and /health only</text>
+              <rect x="230" y="60" width="140" height="90" rx="9" class="d-box" />
+              <text x="300" y="88" text-anchor="middle" class="d-text">Caddy</text>
+              <text x="300" y="106" text-anchor="middle" class="d-sub">TLS, one client-IP</text>
+              <text x="300" y="122" text-anchor="middle" class="d-sub">header</text>
 
-              <rect x="440" y="60" width="140" height="90" rx="9" class="d-box hl" />
-              <text x="510" y="88" text-anchor="middle" class="d-text">API Worker</text>
-              <text x="510" y="106" text-anchor="middle" class="d-sub">Hono · /api/v1</text>
-              <text x="510" y="122" text-anchor="middle" class="d-sub">rules, auth, audit</text>
+              <rect x="420" y="60" width="170" height="90" rx="9" class="d-box hl" />
+              <text x="505" y="88" text-anchor="middle" class="d-text">app (Node.js)</text>
+              <text x="505" y="106" text-anchor="middle" class="d-sub">web app, /help, /api/v1</text>
+              <text x="505" y="122" text-anchor="middle" class="d-sub">rules, auth, audit</text>
 
-              <rect x="440" y="190" width="140" height="60" rx="9" class="d-box" />
-              <text x="510" y="216" text-anchor="middle" class="d-text">Hyperdrive</text>
-              <text x="510" y="234" text-anchor="middle" class="d-sub">pooled, TLS required</text>
+              <rect x="420" y="190" width="170" height="70" rx="9" class="d-box hl" />
+              <text x="505" y="218" text-anchor="middle" class="d-text">PostgreSQL 17</text>
+              <text x="505" y="236" text-anchor="middle" class="d-sub">internal network only</text>
 
-              <rect x="650" y="190" width="180" height="60" rx="9" class="d-box hl" />
-              <text x="740" y="216" text-anchor="middle" class="d-text">PostgreSQL</text>
-              <text x="740" y="234" text-anchor="middle" class="d-sub">managed, PITR backups</text>
+              <rect x="230" y="190" width="140" height="70" rx="9" class="d-box" />
+              <text x="300" y="218" text-anchor="middle" class="d-text">backup</text>
+              <text x="300" y="236" text-anchor="middle" class="d-sub">daily, encrypted</text>
 
-              <rect x="650" y="60" width="180" height="90" rx="9" class="d-box ext" />
-              <text x="740" y="88" text-anchor="middle" class="d-text">Microsoft OneDrive</text>
-              <text x="740" y="106" text-anchor="middle" class="d-sub">via Microsoft Graph</text>
-              <text x="740" y="122" text-anchor="middle" class="d-sub">TaxDesk app folder only</text>
+              <rect x="660" y="60" width="180" height="90" rx="9" class="d-box ext" />
+              <text x="750" y="88" text-anchor="middle" class="d-text">Microsoft OneDrive</text>
+              <text x="750" y="106" text-anchor="middle" class="d-sub">via Microsoft Graph</text>
+              <text x="750" y="122" text-anchor="middle" class="d-sub">TaxDesk app folder only</text>
 
-              <rect x="40" y="310" width="200" height="70" rx="9" class="d-box ext" />
-              <text x="140" y="338" text-anchor="middle" class="d-text">Operator workstation</text>
-              <text x="140" y="356" text-anchor="middle" class="d-sub">migrations, auth:*, ops:*</text>
+              <rect x="20" y="310" width="200" height="70" rx="9" class="d-box ext" />
+              <text x="120" y="338" text-anchor="middle" class="d-text">Operator (SSH)</text>
+              <text x="120" y="356" text-anchor="middle" class="d-sub">taxdesk install, upgrade</text>
 
-              <rect x="300" y="310" width="200" height="70" rx="9" class="d-box ext" />
-              <text x="400" y="338" text-anchor="middle" class="d-text">GitHub Actions</text>
-              <text x="400" y="356" text-anchor="middle" class="d-sub">CI, staging deploy, backups</text>
+              <rect x="300" y="310" width="220" height="70" rx="9" class="d-box ext" />
+              <text x="410" y="338" text-anchor="middle" class="d-text">GitHub Actions</text>
+              <text x="410" y="356" text-anchor="middle" class="d-sub">CI, signed release images</text>
 
-              <rect x="560" y="310" width="140" height="70" rx="9" class="d-box ext" />
-              <text x="630" y="338" text-anchor="middle" class="d-text">Cloudflare R2</text>
-              <text x="630" y="356" text-anchor="middle" class="d-sub">encrypted exports</text>
+              <rect x="600" y="310" width="240" height="70" rx="9" class="d-box ext" />
+              <text x="720" y="338" text-anchor="middle" class="d-text">Firm's S3-compatible bucket</text>
+              <text x="720" y="356" text-anchor="middle" class="d-sub">encrypted exports</text>
 
-              <path d="M190,105 L236,105" class="d-line" marker-end="url(#ah)" />
-              <text x="213" y="96" text-anchor="middle" class="d-sub">HTTPS</text>
-              <path d="M400,105 L436,105" class="d-line" marker-end="url(#ah)" />
-              <text x="418" y="96" text-anchor="middle" class="d-sub">binding</text>
-              <path d="M510,150 L510,186" class="d-line" marker-end="url(#ah)" />
-              <path d="M580,220 L646,220" class="d-line" marker-end="url(#ah)" />
-              <path d="M580,105 L646,105" class="d-line" marker-end="url(#ah)" />
-              <path d="M240,330 C420,300 600,290 700,254" class="d-line dash" marker-end="url(#ah)" />
-              <path d="M500,345 L556,345" class="d-line" marker-end="url(#ah)" />
+              <path d="M170,105 L226,105" class="d-line" marker-end="url(#ah)" />
+              <text x="198" y="96" text-anchor="middle" class="d-sub">HTTPS</text>
+              <path d="M370,105 L416,105" class="d-line" marker-end="url(#ah)" />
+              <path d="M505,150 L505,186" class="d-line" marker-end="url(#ah)" />
+              <path d="M370,225 L416,225" class="d-line" marker-end="url(#ah)" />
+              <path d="M590,105 L656,105" class="d-line" marker-end="url(#ah)" />
+              <path d="M300,260 C320,300 600,300 700,306" class="d-line" marker-end="url(#ah)" />
+              <path d="M120,310 C140,280 180,250 226,240" class="d-line dash" marker-end="url(#ah)" />
+              <path d="M410,310 L410,290 C410,280 470,275 505,264" class="d-line dash" marker-end="url(#ah)" />
             </svg>
             <figcaption>
               The browser never talks to PostgreSQL or OneDrive directly. Everything goes through
-              the API Worker.
+              the app. CI publishes images; it never connects to a server.
             </figcaption>
           </figure>
 
@@ -114,16 +117,17 @@
                 <tr>
                   <td><code>packages/web</code></td>
                   <td>
-                    React and Vite web app, deployed to Cloudflare Pages. It also holds the Pages
-                    Function that forwards <code>/api/*</code> and <code>/health</code> to the API.
+                    React and Vite web app and the staff help build. The app container serves
+                    the built files.
                   </td>
                 </tr>
                 <tr>
                   <td><code>packages/api</code></td>
                   <td>
-                    Hono API running as a Cloudflare Worker: routes, domain services,
-                    repositories, the storage adapters, and the <code>auth:bootstrap</code> and
-                    <code>auth:recover</code> command-line tools.
+                    Hono API and the Node.js server that runs it: routes, domain services,
+                    repositories, the storage adapters, web and help serving, the daily job timer,
+                    and the <code>auth:bootstrap</code> and <code>auth:recover</code> command-line
+                    tools.
                   </td>
                 </tr>
                 <tr>
@@ -143,8 +147,8 @@
                 <tr>
                   <td><code>packages/platform</code></td>
                   <td>
-                    CI gates, staging smoke test, posture checks, and the <code>ops:*</code>
-                    backup, restore, and rehearsal tools
+                    CI gates, the install smoke test, the installer's tested logic, and the
+                    <code>ops:*</code> backup, restore, and rehearsal tools
                   </td>
                 </tr>
                 <tr>
@@ -169,46 +173,40 @@
                 <tr>
                   <th></th>
                   <th>development</th>
-                  <th>staging</th>
-                  <th>production</th>
+                  <th>vendor staging</th>
+                  <th>production (one per firm)</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
                   <td>Purpose</td>
                   <td>Your workstation, synthetic data only</td>
-                  <td>Pre-production checks, synthetic data only</td>
+                  <td>Proving each release candidate, synthetic data only</td>
                   <td>Live firm data</td>
                 </tr>
                 <tr>
-                  <td>API Worker</td>
-                  <td><code>pnpm dev:api</code>, a Node.js server (port 8787)</td>
-                  <td><code>taxdesk-api-staging</code></td>
-                  <td><code>taxdesk-api-production</code></td>
-                </tr>
-                <tr>
-                  <td>Web</td>
-                  <td>Vite dev server (port 5173)</td>
-                  <td>Pages project <code>taxdesk-web-staging</code>, branch <code>staging</code></td>
-                  <td>Pages project <code>taxdesk-web-production</code>, branch <code>main</code></td>
+                  <td>Runs as</td>
+                  <td><code>pnpm dev:api</code> (Node.js, port 8787) and the Vite dev server (port 5173)</td>
+                  <td>An install on the vendor's own server</td>
+                  <td>An install on the firm's server</td>
                 </tr>
                 <tr>
                   <td>Database</td>
-                  <td>Local Postgres or a dedicated development database</td>
-                  <td>Dedicated managed database</td>
-                  <td>Dedicated managed database</td>
+                  <td>Local PostgreSQL 17 (<code>docker-compose.dev.yml</code>)</td>
+                  <td>The install's own PostgreSQL container</td>
+                  <td>The install's own PostgreSQL container</td>
                 </tr>
                 <tr>
-                  <td>Secrets</td>
-                  <td><code>packages/api/.dev.vars</code> (git-ignored)</td>
-                  <td><code>wrangler secret put --env staging</code></td>
-                  <td><code>wrangler secret put --env production</code></td>
+                  <td>Settings and keys</td>
+                  <td>Root <code>.env</code> / <code>.env.local</code> (git-ignored)</td>
+                  <td><code>/opt/taxdesk/taxdesk.env</code> (root only)</td>
+                  <td><code>/opt/taxdesk/taxdesk.env</code> (root only)</td>
                 </tr>
                 <tr>
-                  <td>Deployed by</td>
+                  <td>Updated by</td>
                   <td>You, locally</td>
-                  <td>GitHub Actions after green CI on <code>main</code></td>
-                  <td>Manual commands after the go/no-go decision</td>
+                  <td>The vendor, with <code>taxdesk upgrade</code> to each release candidate</td>
+                  <td>The firm's operator, with <code>taxdesk upgrade</code> to final releases</td>
                 </tr>
               </tbody>
             </table>

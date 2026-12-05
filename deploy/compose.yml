@@ -1,0 +1,143 @@
+# TaxDesk install stack (ADR 0018, TD-009). One Compose project per firm, on the
+# firm's own server. Run it through the `taxdesk` CLI, or by hand from the
+# bundle directory:
+#
+#   docker compose --env-file /opt/taxdesk/taxdesk.env -f /opt/taxdesk/compose.yml up -d
+#   docker compose --env-file /opt/taxdesk/taxdesk.env -f /opt/taxdesk/compose.yml \
+#     run --rm app node /app/database/migrate.js up
+#
+# `--env-file` supplies the values interpolated below (image, domain, database
+# password). The app and backup services also load the whole file; caddy and
+# postgres receive only the variables they need.
+
+name: taxdesk
+
+x-taxdesk-env-file: &taxdesk-env-file
+  env_file:
+    - path: ${TAXDESK_ENV_FILE:-/opt/taxdesk/taxdesk.env}
+      required: true
+
+# The database is reachable only on the internal network, so TLS is off.
+x-taxdesk-database: &taxdesk-database
+  DATABASE_URL: postgres://taxdesk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}@postgres:5432/taxdesk?sslmode=disable
+  DATABASE_TLS: disable
+
+services:
+  app:
+    image: ${TAXDESK_IMAGE:?set TAXDESK_IMAGE in the env file}
+    <<: *taxdesk-env-file
+    environment:
+      <<: *taxdesk-database
+      HOST: 0.0.0.0
+      PORT: '8787'
+      APP_PUBLIC_URL: https://${TAXDESK_DOMAIN:?set TAXDESK_DOMAIN in the env file}
+      # The one header Caddy sets to the caller's address (deploy/caddy/Caddyfile).
+      CLIENT_IP_HEADER: X-TaxDesk-Client-IP
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+      - edge
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: taxdesk
+      POSTGRES_DB: taxdesk
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}
+    # No published port: administrators reach it through an SSH tunnel and
+    # `docker compose exec postgres psql`.
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U taxdesk -d taxdesk']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+    stop_grace_period: 60s
+
+  caddy:
+    image: caddy:2.11
+    environment:
+      TAXDESK_DOMAIN: ${TAXDESK_DOMAIN:?set TAXDESK_DOMAIN in the env file}
+      EDGE_MODE: ${EDGE_MODE:-direct}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in the env file}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./caddy:/etc/caddy:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    networks:
+      - edge
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+  backup:
+    # Scheduled encrypted export and health alerts (ADR 0019, TD-012).
+    image: ${TAXDESK_IMAGE:?set TAXDESK_IMAGE in the env file}
+    <<: *taxdesk-env-file
+    environment:
+      <<: *taxdesk-database
+    # Runs the daily export at BACKUP_TIME (Asia/Karachi), uploads it to the
+    # install's S3-compatible target, and every hour checks health and sends
+    # alerts. `taxdesk backup`, `doctor`, `restore` run one-off containers of
+    # this service, so they share its state volume and networks.
+    command: ['node', '/app/platform/taxdesk.js', 'backup-service']
+    healthcheck:
+      disable: true
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      # Latest backup record, local copies of recent backups, alert state.
+      - taxdesk-state:/var/lib/taxdesk
+    networks:
+      - backend
+      # Reaches Caddy to read the certificate expiry (doctor, alerts).
+      - edge
+      - egress
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+networks:
+  # PostgreSQL lives here only; no route to the outside.
+  backend:
+    internal: true
+  # Caddy to the app, and the app's outbound calls (OneDrive, Turnstile).
+  edge: {}
+  # The backup service's outbound calls (backup target, SMTP or webhook alerts).
+  egress: {}
+
+volumes:
+  postgres-data:
+  caddy-data:
+  caddy-config:
+  taxdesk-state:

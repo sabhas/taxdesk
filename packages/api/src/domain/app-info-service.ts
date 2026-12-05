@@ -4,7 +4,7 @@ import type { AppInfo } from '@taxdesk/shared';
  * Formats the public app-info payload.
  *
  * Every value is required. An earlier version defaulted `environment` to
- * `development`, which type-checked and then made the deployed staging Worker
+ * `development`, which type-checked and then made the deployed staging API
  * report the wrong environment — a default that silently outranked real
  * configuration. Requiring all three makes the compiler demand that the route
  * pass the resolved runtime configuration.

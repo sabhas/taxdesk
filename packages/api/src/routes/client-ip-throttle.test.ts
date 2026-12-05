@@ -31,7 +31,7 @@ describe('login throttle client address', () => {
         CLIENT_IP_HEADER: 'X-Client-IP',
       },
     );
-    const body = await response.json<{ status?: string; code?: string }>();
+    const body = (await response.json()) as { status?: string; code?: string };
     return body.status ?? body.code ?? String(response.status);
   }
 
@@ -40,7 +40,6 @@ describe('login throttle client address', () => {
     await seedFirm(harness);
     const app = createApp({
       dependencyFactory: () => Promise.resolve(harness.dependencies),
-      clock: harness.now,
     });
 
     for (let index = 0; index < NETWORK_TURNSTILE_THRESHOLD; index += 1) {

@@ -78,10 +78,11 @@
                 <tr>
                   <td>Platform</td>
                   <td>
-                    Separate development, staging, and production environments; forward-only
-                    database migrations; CI gates; staging delivery
+                    One self-hosted install per firm (image, Compose stack, <code>taxdesk</code>
+                    command); forward-only database migrations; CI gates; signed releases proven on
+                    vendor staging
                   </td>
-                  <td>Epic 0 · TD-001–TD-007</td>
+                  <td>Epic 0 · TD-001–TD-014</td>
                 </tr>
                 <tr>
                   <td><a href="staff/getting-started.html">Identity and access</a></td>
@@ -164,7 +165,7 @@
                   <td>1. Platform (half day)</td>
                   <td><span class="badge operator">Operator</span></td>
                   <td>Track A, all pages</td>
-                  <td>Run TaxDesk locally, bootstrap an administrator, deploy staging</td>
+                  <td>Run TaxDesk locally, bootstrap an administrator, install and upgrade an install</td>
                 </tr>
                 <tr>
                   <td>2. Everyone (1 hour)</td>
@@ -224,7 +225,8 @@
               <span class="badge billing">Billing</span>
               <span class="badge readonly">Read-only</span>
               <span class="badge operator">Operator</span>. An operator is someone with
-              deployment access (Cloudflare, database, GitHub), not an app role.
+              server access to an install (SSH and the <code>taxdesk</code> command) or release
+              access to GitHub, not an app role.
             </li>
             <li>
               Commands run from the repository root unless stated otherwise. Values in

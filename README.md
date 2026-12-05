@@ -1,7 +1,8 @@
 # TaxDesk
 
 TaxDesk is a single-firm tax practice workspace. This repository is a pnpm
-workspace modular monolith containing the React/Vite web app, Hono Worker API,
+workspace modular monolith containing the React/Vite web app, Hono API (one
+Node.js server),
 shared Zod contracts, database package, and test utilities.
 
 New to TaxDesk? Open the training guide at
@@ -10,7 +11,7 @@ server needed). It covers local, staging, and production setup, day-to-day use f
 each role, and a UAT scenario catalogue for every story.
 
 Firm staff get a staff-only part of that guide inside the app. `pnpm build` (the
-web build) publishes it at `/help/`, and the web deployment serves it only to
+web build) publishes it at `/help/`, and the Node server serves it only to
 signed-in users. `pnpm dev:web` serves it at `/help/` without the sign-in check.
 
 ## Requirements
@@ -32,8 +33,8 @@ signed-in users. `pnpm dev:web` serves it at `/help/` without the sign-in check.
 | Run the full quality gate                            | `pnpm verify`       |
 
 `pnpm verify` runs type check, lint, format check, tests, migration checksum
-validation, secret scanning, workflow-policy enforcement, the gate self-test,
-and build in order. CI runs the same gates after
+validation, secret scanning, workflow-policy enforcement, the install config
+check, the gate self-test, and build in order. CI runs the same gates after
 `pnpm install --frozen-lockfile`.
 
 ## Dependency reset
@@ -70,18 +71,20 @@ on a different operating system or CPU architecture.
 
 ```text
 packages/
-  api/         Hono Worker API (domain services, routes, request-ID middleware,
-               wrangler.toml environment bindings)
+  api/         Hono API and its Node.js server (domain services, routes,
+               request-ID middleware, web and help serving, daily job timer)
   database/    Drizzle/PostgreSQL client, forward-only migration runner, and
                migrations/ SQL files
   onedrive-spike/  TD-005 throwaway feasibility harness and its report CLI
                (not deployed and not imported by the product)
-  platform/    TD-006 CI gates, staging smoke checks, database posture,
-               secret scanning, and recovery-evidence validation
+  platform/    CI gates (workflow policy, install config, secrets, release
+               tags), install smoke check, backup and recovery operations
   shared/      Shared Zod contracts and public DTOs
   test-utils/  Shared test helpers
-  web/         React/Vite web application, Pages Function API proxy, and
-               wrangler.toml Pages/service-binding config
+  web/         React/Vite web application and the staff help build
+deploy/        Install bundle: compose.yml, Caddy edge config, env file example
+Dockerfile     The TaxDesk image (API, web app, migrations, operator CLIs)
+CHANGELOG.md   Release notes; each release's section becomes its GitHub Release
 ```
 
 The web UI uses shadcn/ui components on Base UI with Tailwind CSS and shared
@@ -89,45 +92,75 @@ design tokens. See `docs/technical/design-system.md` before adding UI.
 
 ## Environments
 
-`development`, `staging`, and `production` each use a separate managed
-PostgreSQL database, Hyperdrive binding, Worker/Pages project, and secret set.
-See [`docs/technical/environments.md`](docs/technical/environments.md) for the
-environment matrix, deployment commands, and health verification.
+TaxDesk is self-hosted: each firm runs its own install (one Docker Compose
+project on its own server), and the vendor runs one more as vendor staging. CI
+builds and signs releases but never deploys; an operator upgrades each install
+with `taxdesk upgrade`. See
+[`docs/technical/environments.md`](docs/technical/environments.md) for the
+environment matrix and install settings, and
+[`docs/guides/release.md`](docs/guides/release.md) for cutting a release.
 
-| Task                                       | Command                                          |
-| ------------------------------------------ | ------------------------------------------------ |
-| Start local PostgreSQL 17 (Docker)         | `docker compose -f docker-compose.dev.yml up -d` |
-| Run the API locally (Node.js, port 8787)   | `pnpm dev:api`                                   |
-| Run the web app locally                    | `pnpm dev:web`                                   |
-| Deploy the API to staging                  | `pnpm deploy:api:staging`                        |
-| Deploy the API to production               | `pnpm deploy:api:production`                     |
-| Build and deploy the web app to staging    | `pnpm deploy:web:staging`                        |
-| Build and deploy the web app to production | `pnpm deploy:web:production`                     |
+| Task                                     | Command                                          |
+| ---------------------------------------- | ------------------------------------------------ |
+| Start local PostgreSQL 17 (Docker)       | `docker compose -f docker-compose.dev.yml up -d` |
+| Run the API locally (Node.js, port 8787) | `pnpm dev:api`                                   |
+| Run the web app locally                  | `pnpm dev:web`                                   |
 
-Deployment commands use the workspace-pinned `wrangler` binary (`pnpm exec
-wrangler`) so a release is never built by an unpinned download. They require
-Cloudflare credentials plus the Hyperdrive IDs configured in
-`packages/api/wrangler.toml`.
-The web deploy commands include the Pages Function in `packages/web/functions/`
-and use the `staging` preview branch and `main` production branch so each Pages
-project receives its matching API service binding.
+Releases are cut by pushing a version tag: `vX.Y.Z-rc.N` publishes a release
+candidate (prerelease) to prove on vendor staging, `vX.Y.Z` the final release.
+For a candidate the `Release` workflow builds the image, pushes it to GitHub
+Container Registry and signs it with cosign (keyless). A final tag does not
+rebuild: it promotes the signed image of the latest candidate tagged on the same
+commit and signs it again under the final tag. Both publish a GitHub Release with
+the install bundle and the [`CHANGELOG.md`](CHANGELOG.md) section. No workflow
+holds a server credential or connects to an install. Pull-request builds run
+with read-only permissions and no secrets. See
+[`docs/technical/ci.md`](docs/technical/ci.md) for the workflows, the policy
+rules and the required branch-protection checks.
 
-Routine staging deploys are automated: a successful `CI` run on a `main` push
-applies migrations, verifies database and recovery posture, deploys the API and
-web app, and smoke-tests the Pages host. Pull-request builds run with read-only
-permissions and no repository or environment secrets. See
-[`docs/technical/ci.md`](docs/technical/ci.md) for the workflows, required
-branch-protection checks, environment secrets, and recovery evidence contract.
+| Task                                   | Command                  |
+| -------------------------------------- | ------------------------ |
+| Scan tracked files for secrets         | `pnpm ci:secrets`        |
+| Enforce the CI/release workflow policy | `pnpm ci:workflows`      |
+| Check the install bundle configuration | `pnpm ci:config-posture` |
+| Prove failing gates are rejected       | `pnpm ci:selftest`       |
+| Validate a release tag and its notes   | `pnpm ci:release-tag`    |
+| Smoke-test a running install           | `pnpm ci:staging-smoke`  |
+| Verify a database's TLS and role       | `pnpm ci:db-posture`     |
+| Check an export manifest               | `pnpm ci:backup-verify`  |
 
-| Task                                       | Command                 |
-| ------------------------------------------ | ----------------------- |
-| Scan tracked files for secrets             | `pnpm ci:secrets`       |
-| Enforce the CI/deployment workflow policy  | `pnpm ci:workflows`     |
-| Prove failing gates are rejected           | `pnpm ci:selftest`      |
-| Verify staging TLS and database role       | `pnpm ci:db-posture`    |
-| Validate recovery/export/alerting evidence | `pnpm ci:backup-check`  |
-| Check the latest independent export        | `pnpm ci:backup-verify` |
-| Smoke-test a deployed staging host         | `pnpm ci:staging-smoke` |
+### Container image and install stack (ADR 0018)
+
+Each firm's install runs one image under the Compose project in `deploy/` (services
+`app`, `postgres` 17, `caddy`, `backup`). See "Install stack" in
+[`docs/technical/environments.md`](docs/technical/environments.md).
+
+| Task                                     | Command                                                                                                                |
+| ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| Build the image                          | `docker build --build-arg VERSION=<version> -t taxdesk:<version> .`                                                    |
+| Start the stack (from the bundle folder) | `docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d`                                              |
+| Run the migrations in the image          | `docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm app node /app/database/migrate.js up`      |
+| Print the image's release version        | `docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm app node /app/platform/taxdesk.js version` |
+
+### Operator CLI (TD-010 to TD-012)
+
+On a server, operators use `taxdesk` (the bash script `deploy/taxdesk`, installed to
+`/usr/local/bin` by `infra/provision.sh`). It drives `docker compose`, and its logic
+runs inside the image (`node /app/platform/taxdesk.js`). See
+[`docs/guides/install-and-upgrade.md`](docs/guides/install-and-upgrade.md),
+[`docs/guides/new-firm-onboarding.md`](docs/guides/new-firm-onboarding.md) and
+[`docs/guides/backup-and-restore.md`](docs/guides/backup-and-restore.md).
+
+| Task                                             | Command                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------ |
+| Prepare an Ubuntu 24.04 server (idempotent)      | `sudo ./infra/provision.sh --edge-mode direct --ssh-key "…"` |
+| Install TaxDesk for a firm                       | `sudo taxdesk install`                                       |
+| Check version, migrations, disk, cert, backup    | `sudo taxdesk doctor`                                        |
+| Back up now to the firm's bucket                 | `sudo taxdesk backup`                                        |
+| Upgrade (signature check, backup, migrate)       | `sudo taxdesk upgrade <version>`                             |
+| Undo the last upgrade (restore and verify)       | `sudo taxdesk rollback`                                      |
+| Restore a backup                                 | `sudo taxdesk restore --object <manifest key>`               |
+| List backups, test the target, send a test alert | `sudo taxdesk backups`, `check-target`, `alert-test`         |
 
 ## Data import, backup, and recovery (Epic 7)
 
@@ -169,7 +202,7 @@ recording. The recorded outcome lives in
 
 Migrations are forward-only and checksummed against
 [`packages/database/migrations/manifest.json`](packages/database/migrations/manifest.json).
-Apply them to the target database before deploying the API. See
+They are applied before the new app version starts. See
 [`docs/technical/migrations.md`](docs/technical/migrations.md) for the full
 runbook, including clean-database setup and rollback policy.
 
@@ -188,14 +221,14 @@ are skipped and `pnpm test` still runs the unit suite.
 `pnpm db:migrate` and `pnpm db:migrate:status` read `DATABASE_URL` from the
 repo-root `.env` or `.env.local` (both git-ignored). An explicit shell value or a
 `--database-url` argument takes precedence, which is how CI and staging pass the
-secret. Add the variable to `.env` as shown in `.env.example`.
+secret. Add the variable to `.env` as shown in `.env.example`. In an install,
+the migrations run inside the image (`taxdesk upgrade` does this).
 
 ## API and web walking skeleton
 
 The web dev server proxies `/health` and `/api` requests to
-`http://localhost:8787`. In Cloudflare Pages, the Function in
-`packages/web/functions/[[path]].ts` forwards the same paths to the staged Hono
-Worker through the `API` service binding, so the browser always uses same-origin
+`http://localhost:8787`. In an install, the Node server serves the web app, the
+API and the staff help from one origin, so the browser always uses same-origin
 requests.
 
 The API exposes `GET /health` for environment, release version, and request ID

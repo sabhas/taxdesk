@@ -7,6 +7,8 @@ export interface StagingSmokeOptions {
   readonly fetchImpl?: typeof fetch;
   readonly requestId?: string;
   readonly expectedReleaseVersion?: string;
+  /** The environment the install must report; defaults to `staging`. */
+  readonly expectedEnvironment?: 'staging' | 'production';
   /** Defaults to true; localhost is exempt so the check can be exercised locally. */
   readonly requireHttps?: boolean;
 }
@@ -53,13 +55,16 @@ async function get(
   fetchImpl: typeof fetch,
   url: string,
   requestId: string,
+  accept = 'application/json',
 ): Promise<FetchedResponse> {
   const response = await fetchImpl(url, {
     method: 'GET',
     headers: {
-      Accept: 'application/json',
+      Accept: accept,
       'X-Request-Id': requestId,
     },
+    // A redirect is itself the answer for the signed-out help check.
+    redirect: 'manual',
     signal: AbortSignal.timeout(10_000),
   });
   return {
@@ -69,12 +74,31 @@ async function get(
   };
 }
 
+/** Headers every web response from an install must carry (TD-008). */
+const REQUIRED_WEB_HEADERS: readonly (readonly [string, (value: string) => boolean])[] = [
+  ['content-security-policy', (value) => value.includes("frame-ancestors 'none'")],
+  ['x-frame-options', (value) => value.toUpperCase() === 'DENY'],
+  ['x-content-type-options', (value) => value.toLowerCase() === 'nosniff'],
+  ['referrer-policy', (value) => value.length > 0],
+];
+
+function isAppShell(response: FetchedResponse): boolean {
+  return (
+    response.status === 200 &&
+    response.headers.get('content-type')?.startsWith('text/html') === true &&
+    response.text.includes('id="root"')
+  );
+}
+
 /**
- * Verifies the deployed staging walking skeleton through the public Pages host.
+ * Verifies a running self-hosted install (ADR 0018) through its public URL:
+ * one origin serves the web app, the API and the staff help.
  *
- * The check covers same-origin health, app info, the Problem Details error
- * contract, request-ID propagation, and a secret-free response body. It never
- * prints a response body: failures include only a check ID and a safe detail.
+ * The check covers health, app info, the Problem Details error contract,
+ * request-ID propagation, secret-free responses, the web app shell and its
+ * client-route fallback, the security headers, HSTS over HTTPS, and that the
+ * staff help is not served to a signed-out visitor. It never prints a response
+ * body: failures include only a check ID and a safe detail.
  */
 export async function runStagingSmoke(options: StagingSmokeOptions): Promise<StagingSmokeResult> {
   const checks: CheckResult[] = [];
@@ -85,7 +109,7 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
     return {
       check: 'staging-smoke',
       ok: false,
-      checks: [check('BASE_URL_VALID', false, 'STAGING_WEB_URL is not a valid URL.')],
+      checks: [check('BASE_URL_VALID', false, 'The install URL is not a valid URL.')],
       failed: ['BASE_URL_VALID'],
     };
   }
@@ -96,7 +120,7 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
     check(
       'BASE_URL_HTTPS',
       httpsOk,
-      httpsOk ? 'The staging host uses HTTPS.' : 'The staging host must use HTTPS.',
+      httpsOk ? 'The install uses HTTPS.' : 'The install must use HTTPS.',
     ),
   );
 
@@ -106,6 +130,7 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
   }
 
   const fetchImpl = options.fetchImpl ?? fetch;
+  const environment = options.expectedEnvironment ?? 'staging';
   const requestId = options.requestId ?? `staging-smoke-${randomUUID()}`;
   const baseUrl = base.toString().replace(/\/$/, '');
 
@@ -147,10 +172,10 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
       checks.push(
         check(
           'HEALTH_ENVIRONMENT',
-          healthParsed.data.environment === 'staging',
-          healthParsed.data.environment === 'staging'
-            ? 'Health reports the staging environment.'
-            : 'Health does not report the staging environment.',
+          healthParsed.data.environment === environment,
+          healthParsed.data.environment === environment
+            ? `Health reports the ${environment} environment.`
+            : `Health does not report the ${environment} environment.`,
         ),
       );
       checks.push(
@@ -168,7 +193,7 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
             healthParsed.data.releaseVersion === options.expectedReleaseVersion,
           options.expectedReleaseVersion === undefined
             ? 'No expected release version was supplied.'
-            : 'Health reports the deployed commit.',
+            : 'Health reports the expected release version.',
         ),
       );
     }
@@ -193,17 +218,17 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
     const appInfoContractOk =
       appInfoParsed.success &&
       appInfoParsed.data.name === 'TaxDesk API' &&
-      appInfoParsed.data.environment === 'staging';
+      appInfoParsed.data.environment === environment;
     // Name the actual mismatch. Reporting "payload is invalid" for a wrong
     // environment sent the first staging investigation looking at the contract
     // instead of at the route that built it.
-    let appInfoDetail = 'App info matches the staging contract.';
+    let appInfoDetail = `App info matches the ${environment} contract.`;
     if (!appInfoParsed.success) {
       appInfoDetail = 'App info does not match the shared contract.';
     } else if (appInfoParsed.data.name !== 'TaxDesk API') {
       appInfoDetail = 'App info reports a different service name.';
-    } else if (appInfoParsed.data.environment !== 'staging') {
-      appInfoDetail = `App info reports the ${appInfoParsed.data.environment} environment instead of staging.`;
+    } else if (appInfoParsed.data.environment !== environment) {
+      appInfoDetail = `App info reports the ${appInfoParsed.data.environment} environment instead of ${environment}.`;
     }
     checks.push(check('APP_INFO_CONTRACT', appInfoContractOk, appInfoDetail));
     checks.push(
@@ -247,6 +272,64 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
       ),
     );
 
+    const shellResponse = await get(fetchImpl, `${baseUrl}/`, requestId, 'text/html');
+    checks.push(
+      check(
+        'WEB_SHELL',
+        isAppShell(shellResponse),
+        isAppShell(shellResponse)
+          ? 'The web app shell is served from the same origin.'
+          : 'The web app shell was not served from the same origin.',
+      ),
+    );
+    const missingHeaders = REQUIRED_WEB_HEADERS.filter(
+      ([name, valid]) => !valid(shellResponse.headers.get(name) ?? ''),
+    ).map(([name]) => name);
+    checks.push(
+      check(
+        'WEB_SECURITY_HEADERS',
+        missingHeaders.length === 0,
+        missingHeaders.length === 0
+          ? 'The web app sends its security headers.'
+          : `The web app is missing security headers: ${missingHeaders.join(', ')}.`,
+      ),
+    );
+    if (base.protocol === 'https:') {
+      const hsts = shellResponse.headers.get('strict-transport-security') ?? '';
+      checks.push(
+        check(
+          'WEB_HSTS',
+          /max-age=\d{7,}/.test(hsts),
+          'The web app sends Strict-Transport-Security over HTTPS.',
+        ),
+      );
+    }
+
+    const routeResponse = await get(fetchImpl, `${baseUrl}/clients`, requestId, 'text/html');
+    checks.push(
+      check(
+        'WEB_ROUTE_FALLBACK',
+        isAppShell(routeResponse),
+        isAppShell(routeResponse)
+          ? 'Client-side routes fall back to the app shell.'
+          : 'A client-side route did not return the app shell.',
+      ),
+    );
+
+    const helpResponse = await get(fetchImpl, `${baseUrl}/help/`, requestId, 'text/html');
+    const helpGated =
+      (helpResponse.status === 303 || helpResponse.status === 302) &&
+      (helpResponse.headers.get('location') ?? '').includes('returnTo=');
+    checks.push(
+      check(
+        'HELP_REQUIRES_SESSION',
+        helpGated,
+        helpGated
+          ? 'The staff help redirects a signed-out visitor to sign in.'
+          : 'The staff help did not redirect a signed-out visitor to sign in.',
+      ),
+    );
+
     const releaseVersion = healthParsed.success ? healthParsed.data.releaseVersion : undefined;
     const failed = checks.filter((entry) => !entry.passed).map((entry) => entry.id);
     return {
@@ -266,7 +349,7 @@ export async function runStagingSmoke(options: StagingSmokeOptions): Promise<Sta
       ok: false,
       checks: [
         ...checks,
-        check('SMOKE_REQUEST_FAILED', false, 'The staging request did not complete.'),
+        check('SMOKE_REQUEST_FAILED', false, 'A request to the install did not complete.'),
       ],
       failed,
     };

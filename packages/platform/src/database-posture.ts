@@ -60,8 +60,10 @@ export function connectionRequiresTls(connectionString: string): boolean {
 /**
  * Resolves the TLS mode used by the posture check.
  *
- * Staging must never downgrade silently. `sslmode=disable` is honored only when
- * the caller explicitly opts into inspecting a local database.
+ * The check must never downgrade silently. `sslmode=disable` is honored only
+ * when the caller explicitly opts in (`--allow-insecure-local`), for example to
+ * inspect an install's database over an SSH tunnel; the TLS checks then report
+ * the plaintext session as a failure.
  */
 export function resolvePostureSslMode(
   connectionString: string,
@@ -169,7 +171,7 @@ async function readDatabasePrivilegeRow(
 }
 
 /**
- * Reads and evaluates live staging database posture. The report never contains
+ * Reads and evaluates a live database connection's posture. The report never contains
  * the connection string, role name, host, or database name.
  */
 export async function collectDatabasePosture(

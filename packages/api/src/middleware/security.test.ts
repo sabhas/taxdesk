@@ -29,7 +29,7 @@ describe('security headers by path', () => {
     }
   });
 
-  it('applies every web header from the retired _headers rule to application routes', async () => {
+  it('applies every web security header to application routes', async () => {
     const response = await app().request('/cases', {}, ENV);
     expect(Object.keys(WEB_SECURITY_HEADERS).sort()).toEqual([
       'Content-Security-Policy',
@@ -94,6 +94,6 @@ describe('origin check behind a TLS proxy', () => {
       env,
     );
     expect(bad.status).toBe(403);
-    expect((await bad.json<{ code: string }>()).code).toBe('ORIGIN_NOT_ALLOWED');
+    expect(((await bad.json()) as { code: string }).code).toBe('ORIGIN_NOT_ALLOWED');
   });
 });

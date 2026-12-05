@@ -1,6 +1,6 @@
 /**
  * Binary encoders shared by password, token, TOTP, and cipher primitives.
- * Web Crypto and `btoa`/`atob` exist in Workers, Node 22, and browsers, so this
+ * Web Crypto and `btoa`/`atob` exist in Node 22 and browsers, so this
  * module has no Node-only dependency.
  */
 

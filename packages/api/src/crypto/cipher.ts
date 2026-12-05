@@ -1,3 +1,4 @@
+import type { webcrypto } from 'node:crypto';
 import { base64UrlToBytes, bytesToBase64Url, randomBytes } from './encoding.js';
 
 export interface SecretCipher {
@@ -34,7 +35,7 @@ export function createSecretCipher(
     throw new SecretCipherError(`The ${keyName} version must be a positive integer.`);
   }
 
-  const importKey = async (): Promise<CryptoKey> =>
+  const importKey = async (): Promise<webcrypto.CryptoKey> =>
     await crypto.subtle.importKey('raw', rawKey, { name: 'AES-GCM' }, false, [
       'encrypt',
       'decrypt',
@@ -46,7 +47,7 @@ export function createSecretCipher(
       const iv = randomBytes(IV_BYTES);
       const key = await importKey();
       const ciphertext = await crypto.subtle.encrypt(
-        { name: 'AES-GCM', iv: iv as BufferSource },
+        { name: 'AES-GCM', iv: iv as webcrypto.BufferSource },
         key,
         new TextEncoder().encode(plaintext),
       );
@@ -67,7 +68,7 @@ export function createSecretCipher(
       const key = await importKey();
       try {
         const plaintext = await crypto.subtle.decrypt(
-          { name: 'AES-GCM', iv: base64UrlToBytes(ivPart) as BufferSource },
+          { name: 'AES-GCM', iv: base64UrlToBytes(ivPart) as webcrypto.BufferSource },
           key,
           base64UrlToBytes(ciphertextPart),
         );
@@ -79,7 +80,7 @@ export function createSecretCipher(
   };
 }
 
-/** Generates a base64url 32-byte key for `.dev.vars` or `wrangler secret put`. */
+/** Generates a base64url 32-byte key for `.env.local` or an install's env file. */
 export function generateSecretCipherKey(): string {
   return bytesToBase64Url(randomBytes(32));
 }

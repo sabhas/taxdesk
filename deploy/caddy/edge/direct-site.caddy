@@ -1,0 +1,3 @@
+# EDGE_MODE=direct: Caddy obtains and renews a Let's Encrypt certificate for
+# TAXDESK_DOMAIN itself (automatic HTTPS; ports 80 and 443 open to everyone).
+# Nothing else to configure.

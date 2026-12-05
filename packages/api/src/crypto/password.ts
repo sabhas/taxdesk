@@ -1,3 +1,4 @@
+import type { webcrypto } from 'node:crypto';
 import { base64UrlToBytes, bytesToBase64Url, randomBytes } from './encoding.js';
 import { timingSafeEqualHex } from './token.js';
 
@@ -9,15 +10,16 @@ export interface PasswordHashParameters {
 }
 
 /**
- * Cloudflare Workers' Web Crypto rejects PBKDF2 above 100,000 iterations
- * (`NotSupportedError`). Node accepts more, so a hash created by the offline
- * CLI with a higher count would verify in tests but make every sign-in fail on
- * the deployed Worker. Both hashing and verification are capped here.
+ * The PBKDF2 iteration cap. It dates from the retired Cloudflare Workers
+ * runtime, whose Web Crypto rejected more than 100,000 iterations; every stored
+ * hash uses it. Node accepts more, so raising the work factor is a deliberate
+ * future change (a new parameter version plus rehash on login), not a config
+ * tweak. Both hashing and verification are capped here.
  */
 export const MAX_PBKDF2_ITERATIONS = 100_000;
 
 /**
- * PBKDF2-HMAC-SHA-256 work factor, set to the Workers runtime maximum. The
+ * PBKDF2-HMAC-SHA-256 work factor, set to `MAX_PBKDF2_ITERATIONS`. The
  * parameters are encoded in every hash so a future version can change the work
  * factor (or algorithm) without invalidating existing credentials;
  * verification uses the encoded parameters, and login reports that a rehash is
@@ -99,7 +101,7 @@ async function derive(
     {
       name: 'PBKDF2',
       hash: 'SHA-256',
-      salt: salt as BufferSource,
+      salt: salt as webcrypto.BufferSource,
       iterations: parameters.iterations,
     },
     key,
@@ -113,7 +115,7 @@ export function createPasswordHasher(
 ): PasswordHasher {
   if (currentParameters.iterations > MAX_PBKDF2_ITERATIONS) {
     throw new RangeError(
-      `PBKDF2 iterations above ${String(MAX_PBKDF2_ITERATIONS)} are not supported by the Workers runtime.`,
+      `PBKDF2 iterations above ${String(MAX_PBKDF2_ITERATIONS)} are not supported.`,
     );
   }
   return {

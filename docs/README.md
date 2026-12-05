@@ -28,12 +28,13 @@ docs/
   technical/
     architecture.md                 # Modules, interfaces, security boundaries
     data-model.md                   # Domain model and invariants
-    environments.md                 # Environment isolation, Hyperdrive, deployment, health checks
-    ci.md                           # CI gates, staging delivery, secret isolation, recovery posture
+    environments.md                 # Environments, install settings, releases, health checks
+    ci.md                           # CI gates, workflow policy, release pipeline, install config check
     migrations.md                   # Forward-only migrations, ledger, checksums, rollback
     design-system.md                # Web UI rules and tokens
   guides/
-    staging-deployment.md           # First-time staging deployment walkthrough
+    release.md                      # Tag, release candidate on vendor staging, promote, pull tokens
+    install-and-upgrade.md          # Provision a server, taxdesk install, upgrade and rollback
     onedrive-spike.md               # TD-005 OneDrive Personal feasibility spike runbook
     administrator-recovery.md       # auth:bootstrap and offline lockout recovery
     data-import.md                  # CSV templates, dry run, commit, reconciliation
@@ -59,7 +60,7 @@ docs/
 4. Run the matching Pi slash command from [`.pi/prompts`](../.pi/prompts) (for example `/implement-story`) and implement only the stories assigned to the current sprint.
 5. Verify every acceptance criterion and the shared [Definition of Done](product/definition-of-done.md).
 6. Update [implementation status](product/status.md) and check off completed acceptance criteria.
-7. For the first staging deployment, follow the [staging deployment guide](guides/staging-deployment.md).
+7. To install TaxDesk on a server, or upgrade one, follow the [install and upgrade guide](guides/install-and-upgrade.md).
 8. For training, demos, and UAT, open the [training guide](training/index.html). When a
    feature changes on screen, update the matching page under `training/staff/`, the UAT
    scenarios in `training/assets/uat-data.js`, and then run

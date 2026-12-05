@@ -57,14 +57,14 @@ describe('password hashing', () => {
   });
 });
 
-describe('password hashing on the Workers runtime', () => {
-  it('uses the highest PBKDF2 iteration count Workers supports', async () => {
+describe('password hashing work factor cap', () => {
+  it('uses the capped PBKDF2 iteration count', async () => {
     expect(PASSWORD_HASH_V1.iterations).toBe(MAX_PBKDF2_ITERATIONS);
     const encoded = await createPasswordHasher().hash('correct horse battery staple');
     expect(encoded.split('$')[2]).toBe(String(MAX_PBKDF2_ITERATIONS));
   });
 
-  it('refuses a configuration or stored hash above the Workers limit', async () => {
+  it('refuses a configuration or stored hash above the cap', async () => {
     expect(() =>
       createPasswordHasher({ ...PASSWORD_HASH_V1, iterations: MAX_PBKDF2_ITERATIONS + 1 }),
     ).toThrow(RangeError);

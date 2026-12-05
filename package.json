@@ -23,8 +23,8 @@
     "ci:config-posture": "pnpm --filter @taxdesk/platform run config-posture",
     "ci:selftest": "pnpm --filter @taxdesk/platform run selftest",
     "ci:staging-smoke": "pnpm --filter @taxdesk/platform run smoke",
+    "ci:release-tag": "pnpm --filter @taxdesk/platform run release-tag",
     "ci:db-posture": "pnpm --filter @taxdesk/platform run db-posture",
-    "ci:backup-check": "pnpm --filter @taxdesk/platform run backup-check",
     "ci:backup-verify": "pnpm --filter @taxdesk/platform run ops backup-verify",
     "ops:backup-export": "pnpm --filter @taxdesk/platform run ops backup-export",
     "ops:backup-decrypt": "pnpm --filter @taxdesk/platform run ops backup-decrypt",
@@ -34,10 +34,6 @@
     "spike:onedrive": "pnpm --filter @taxdesk/onedrive-spike run spike",
     "dev:api": "pnpm --filter @taxdesk/api run dev",
     "dev:web": "pnpm --filter @taxdesk/web dev",
-    "deploy:api:staging": "wrangler deploy --config packages/api/wrangler.toml --env staging",
-    "deploy:api:production": "wrangler deploy --config packages/api/wrangler.toml --env production",
-    "deploy:web:staging": "pnpm --filter @taxdesk/web build && pnpm --filter @taxdesk/web exec wrangler pages deploy dist --project-name taxdesk-web-staging --branch staging",
-    "deploy:web:production": "pnpm --filter @taxdesk/web build && pnpm --filter @taxdesk/web exec wrangler pages deploy dist --project-name taxdesk-web-production --branch main",
     "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm db:migrate:verify && pnpm ci:secrets && pnpm ci:workflows && pnpm ci:config-posture && pnpm ci:selftest && pnpm build",
     "auth:bootstrap": "pnpm --filter @taxdesk/api run auth:bootstrap",
     "auth:recover": "pnpm --filter @taxdesk/api run auth:recover",
@@ -53,7 +49,6 @@
     "prettier": "^3.4.2",
     "typescript": "^5.7.2",
     "typescript-eslint": "^8.18.1",
-    "vitest": "^4.1.12",
-    "wrangler": "^4.156.0"
+    "vitest": "^4.1.12"
   }
 }

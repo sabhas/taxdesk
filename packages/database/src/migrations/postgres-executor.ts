@@ -59,7 +59,7 @@ function wrapQueryable(queryable: postgres.ISql): Omit<SqlExecutor, 'transaction
  *
  * `max: 1` pins the whole run to a single session so the session-level advisory
  * lock taken by the runner is guaranteed to be released by the same connection.
- * `prepare: false` keeps the connection compatible with Hyperdrive pooling, and
+ * `prepare: false` keeps the connection compatible with a pooling proxy, and
  * TLS is required unless the connection string explicitly disables it for a
  * local database.
  */

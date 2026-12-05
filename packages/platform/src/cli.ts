@@ -1,21 +1,22 @@
-import { readFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { BackupManifestSchema } from './backup.js';
-import {
-  CheckReportSchema,
-  PlatformPostureEvidenceSchema,
-  type CheckResult,
-  type LatestExportRecord,
-} from './contracts.js';
+import { CheckReportSchema, type CheckResult } from './contracts.js';
 import {
   collectDatabasePosture,
   type DatabasePostureOptions,
   type DatabasePostureReport,
 } from './database-posture.js';
-import { evaluateStagingConfig } from './config-posture.js';
-import { resolveUserPath } from './paths.js';
-import { evaluatePlatformPosture } from './posture.js';
+import { evaluateInstallConfig } from './config-posture.js';
+import {
+  githubOutputLines,
+  parseReleaseTag,
+  promotionCandidate,
+  releaseNotes,
+  splitTagList,
+  type ReleaseTag,
+} from './release.js';
 import { scanRepository, type SecretScanResult } from './secret-scan.js';
 import { runGateSelfTest } from './selftest.js';
 import {
@@ -27,26 +28,37 @@ import { evaluateRepositoryWorkflows, type WorkflowPolicyResult } from './workfl
 
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
-const USAGE = `TaxDesk platform checks (TD-006)
+const USAGE = `TaxDesk platform checks (TD-006, TD-013, TD-014)
 
 Usage:
   platform secrets          Scan tracked files for committed secrets.
-  platform workflows        Enforce the CI and deployment workflow security policy.
-  platform config-posture   Verify the committed staging Hyperdrive and Pages config.
+  platform workflows        Enforce the CI and release workflow security policy.
+  platform config-posture   Verify the install bundle (deploy/compose.yml, the env
+                            example and the Caddy edge).
   platform selftest         Prove each gate rejects a deliberately failing input.
-  platform staging-smoke    Verify the deployed staging Pages host.
-  platform database-posture Verify staging TLS and least-privilege database role.
-  platform backup-check     Validate staging recovery and alerting evidence.
-                            --export-manifest <path> reads export freshness
-                            from the latest export manifest.
+  platform staging-smoke    Verify a running install (web app, API and help on one
+                            origin). --url <base>, --release <version>,
+                            --environment <staging|production> (default staging).
+  platform release-tag      Validate a release tag and find its changelog notes.
+                            --tag <vX.Y.Z[-rc.N]> (default GITHUB_REF_NAME),
+                            --changelog <path> (default CHANGELOG.md),
+                            --tags-at-commit <list> (default
+                            RELEASE_TAGS_AT_COMMIT): the output of
+                            \`git tag --points-at HEAD\`. A final tag needs a
+                            vX.Y.Z-rc.N candidate on the same commit.
+                            Writes tag, version, prerelease, candidate and
+                            notes to GITHUB_OUTPUT when it is set.
+  platform database-posture Report a database connection's TLS use and whether its
+                            role is least privilege and not the database owner.
+                            --database-url <url> (default DATABASE_URL),
+                            --allow-insecure-local for sslmode=disable.
 
 Environment:
-  STAGING_WEB_URL                    Base URL of the staging Pages deployment.
-  RELEASE_VERSION                    Expected deployed commit SHA.
-  DATABASE_URL                       Staging database connection string.
-  PLATFORM_POSTURE_EVIDENCE_JSON     Posture evidence JSON (preferred in CI).
-  PLATFORM_POSTURE_EVIDENCE_PATH     Path to a posture evidence JSON file.
-  PLATFORM_EXPORT_MANIFEST_PATH      Path to the latest export manifest.
+  STAGING_WEB_URL                    Base URL of the install to smoke-test.
+  RELEASE_VERSION                    Expected release version (e.g. 1.2.0-rc.1).
+  GITHUB_REF_NAME, GITHUB_OUTPUT     Set by GitHub Actions for release-tag.
+  RELEASE_TAGS_AT_COMMIT             Tags on the release commit, for release-tag.
+  DATABASE_URL                       Database connection string for database-posture.
 `;
 
 /** Injected dependencies keep the CLI testable without a network or database. */
@@ -63,7 +75,7 @@ export interface PlatformCliDependencies {
     options?: DatabasePostureOptions,
   ) => Promise<DatabasePostureReport>;
   readonly readTextFile: (path: string) => Promise<string>;
-  readonly now: () => Date;
+  readonly appendTextFile: (path: string, text: string) => Promise<void>;
 }
 
 class UsageError extends Error {}
@@ -121,18 +133,6 @@ function parseFlags(argv: readonly string[]): {
   return { command, options: { values, flags } };
 }
 
-function readNumber(options: ParsedOptions, name: string): number | undefined {
-  const raw = options.values.get(name);
-  if (raw === undefined) {
-    return undefined;
-  }
-  const value = Number(raw);
-  if (!Number.isInteger(value) || value <= 0) {
-    throw new UsageError(`--${name} must be a positive integer.`);
-  }
-  return value;
-}
-
 function readValue(options: ParsedOptions, name: string): string | undefined {
   return options.values.get(name);
 }
@@ -163,12 +163,12 @@ async function commandWorkflows(deps: PlatformCliDependencies): Promise<number> 
 }
 
 async function commandConfigPosture(deps: PlatformCliDependencies): Promise<number> {
-  const [apiWranglerToml, webWranglerToml, databaseClientSource] = await Promise.all([
-    deps.readTextFile(join(deps.cwd, 'packages/api/wrangler.toml')),
-    deps.readTextFile(join(deps.cwd, 'packages/web/wrangler.toml')),
-    deps.readTextFile(join(deps.cwd, 'packages/database/src/index.ts')),
+  const [composeYaml, envExample, caddyfile] = await Promise.all([
+    deps.readTextFile(join(deps.cwd, 'deploy/compose.yml')),
+    deps.readTextFile(join(deps.cwd, 'deploy/taxdesk.env.example')),
+    deps.readTextFile(join(deps.cwd, 'deploy/caddy/Caddyfile')),
   ]);
-  const result = evaluateStagingConfig({ apiWranglerToml, webWranglerToml, databaseClientSource });
+  const result = evaluateInstallConfig({ composeYaml, envExample, caddyfile });
   emit(deps, result);
   return result.ok ? 0 : 1;
 }
@@ -189,8 +189,13 @@ async function commandStagingSmoke(
   }
   const expectedReleaseVersion = readValue(options, 'release') ?? deps.env['RELEASE_VERSION'];
   const requestId = readValue(options, 'request-id');
+  const environment = readValue(options, 'environment') ?? 'staging';
+  if (environment !== 'staging' && environment !== 'production') {
+    throw new UsageError('--environment must be staging or production.');
+  }
   const result = await deps.runStagingSmoke({
     baseUrl,
+    ...(environment === 'staging' ? {} : { expectedEnvironment: environment }),
     ...(expectedReleaseVersion === undefined || expectedReleaseVersion.length === 0
       ? {}
       : { expectedReleaseVersion }),
@@ -199,6 +204,85 @@ async function commandStagingSmoke(
   });
   emit(deps, result);
   return result.ok ? 0 : 1;
+}
+
+async function commandReleaseTag(
+  deps: PlatformCliDependencies,
+  options: ParsedOptions,
+): Promise<number> {
+  const tag = readValue(options, 'tag') ?? deps.env['GITHUB_REF_NAME'];
+  if (tag === undefined || tag.length === 0) {
+    throw new UsageError('--tag or GITHUB_REF_NAME is required.');
+  }
+  const release = parseReleaseTag(tag);
+  if (release === undefined) {
+    emit(
+      deps,
+      report('release-tag', false, [
+        {
+          id: 'TAG_SHAPE',
+          passed: false,
+          detail: 'Release tags must be vX.Y.Z or vX.Y.Z-rc.N.',
+        },
+      ]),
+    );
+    return 1;
+  }
+  const changelogPath = join(deps.cwd, readValue(options, 'changelog') ?? 'CHANGELOG.md');
+  let notes: string | undefined;
+  try {
+    notes = releaseNotes(await deps.readTextFile(changelogPath), release);
+  } catch {
+    notes = undefined;
+  }
+  const checks: CheckResult[] = [
+    { id: 'TAG_SHAPE', passed: true, detail: `${release.tag} is a valid release tag.` },
+    {
+      id: 'CHANGELOG_NOTES',
+      passed: notes !== undefined,
+      detail:
+        notes !== undefined
+          ? 'CHANGELOG.md has notes for this release.'
+          : release.prerelease
+            ? 'CHANGELOG.md has no section for this version and no Unreleased section.'
+            : `CHANGELOG.md has no "## [${release.version}]" section.`,
+    },
+  ];
+  let candidate: ReleaseTag | undefined;
+  if (!release.prerelease) {
+    const tagsAtCommit = splitTagList(
+      readValue(options, 'tags-at-commit') ?? deps.env['RELEASE_TAGS_AT_COMMIT'] ?? '',
+    );
+    candidate = promotionCandidate(release, tagsAtCommit);
+    checks.push({
+      id: 'PROMOTION_CANDIDATE',
+      passed: candidate !== undefined,
+      detail:
+        candidate !== undefined
+          ? `${release.tag} promotes ${candidate.tag}, tagged on the same commit.`
+          : `No v${release.version}-rc.N tag points at this commit. A final release promotes a tested candidate: tag the candidate's commit, not a new one.`,
+    });
+  }
+  const ok = checks.every((entry) => entry.passed);
+  const outputPath = deps.env['GITHUB_OUTPUT'];
+  if (ok && outputPath !== undefined && outputPath.length > 0) {
+    await deps.appendTextFile(
+      outputPath,
+      githubOutputLines(
+        release,
+        notes ?? '',
+        `TAXDESK_NOTES_${randomUUID().replaceAll('-', '')}`,
+        candidate,
+      ),
+    );
+  }
+  emit(deps, {
+    ...(report('release-tag', ok, checks) as Record<string, unknown>),
+    version: release.version,
+    prerelease: release.prerelease,
+    ...(candidate === undefined ? {} : { candidate: candidate.tag }),
+  });
+  return ok ? 0 : 1;
 }
 
 async function commandDatabasePosture(
@@ -214,134 +298,6 @@ async function commandDatabasePosture(
   });
   emit(deps, { check: 'database-posture', ...result });
   return result.ok ? 0 : 1;
-}
-
-async function readEvidence(
-  deps: PlatformCliDependencies,
-  options: ParsedOptions,
-): Promise<{ text: string } | { missing: true }> {
-  const path = readValue(options, 'evidence') ?? deps.env['PLATFORM_POSTURE_EVIDENCE_PATH'];
-  if (path !== undefined && path.length > 0) {
-    return { text: await deps.readTextFile(resolveUserPath(deps.env, path)) };
-  }
-  const inline = deps.env['PLATFORM_POSTURE_EVIDENCE_JSON'];
-  if (inline !== undefined && inline.trim().length > 0) {
-    return { text: inline };
-  }
-  return { missing: true };
-}
-
-/**
- * Reads the optional export manifest. `undefined` when none was requested;
- * `null` when one was requested but is missing or invalid (the gate fails
- * closed rather than falling back to hand-recorded evidence).
- */
-async function readLatestExport(
-  deps: PlatformCliDependencies,
-  options: ParsedOptions,
-): Promise<LatestExportRecord | null | undefined> {
-  const path = readValue(options, 'export-manifest') ?? deps.env['PLATFORM_EXPORT_MANIFEST_PATH'];
-  if (path === undefined || path.length === 0) return undefined;
-  try {
-    const text = await deps.readTextFile(resolveUserPath(deps.env, path));
-    const manifest = BackupManifestSchema.parse(JSON.parse(text));
-    return {
-      status: manifest.status,
-      failureCode: manifest.failureCode,
-      environment: manifest.environment,
-      finishedAt: manifest.finishedAt,
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function commandBackupCheck(
-  deps: PlatformCliDependencies,
-  options: ParsedOptions,
-): Promise<number> {
-  const evidence = await readEvidence(deps, options);
-  if ('missing' in evidence) {
-    emit(
-      deps,
-      report('platform-posture', false, [
-        {
-          id: 'EVIDENCE_MISSING',
-          passed: false,
-          detail: 'No posture evidence was supplied to the recovery gate.',
-        },
-      ]),
-    );
-    return 1;
-  }
-
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(evidence.text) as unknown;
-  } catch {
-    emit(
-      deps,
-      report('platform-posture', false, [
-        {
-          id: 'EVIDENCE_INVALID_JSON',
-          passed: false,
-          detail: 'Posture evidence is not valid JSON.',
-        },
-      ]),
-    );
-    return 1;
-  }
-
-  const parsedEvidence = PlatformPostureEvidenceSchema.safeParse(parsedJson);
-  if (!parsedEvidence.success) {
-    emit(deps, {
-      check: 'platform-posture',
-      ok: false,
-      checks: [
-        {
-          id: 'EVIDENCE_INVALID',
-          passed: false,
-          detail: 'Posture evidence does not match the required contract.',
-        },
-      ],
-      failed: ['EVIDENCE_INVALID'],
-      issues: parsedEvidence.error.issues.map((issue) => ({
-        path: issue.path.map(String).join('.'),
-        code: issue.code,
-      })),
-    });
-    return 1;
-  }
-
-  const latestExport = await readLatestExport(deps, options);
-  if (latestExport === null) {
-    emit(
-      deps,
-      report('platform-posture', false, [
-        {
-          id: 'EXPORT_MANIFEST_INVALID',
-          passed: false,
-          detail: 'The export manifest is missing or does not match the manifest contract.',
-        },
-      ]),
-    );
-    return 1;
-  }
-
-  const maxExportAgeHours = readNumber(options, 'max-export-age-hours');
-  const maxEvidenceAgeDays = readNumber(options, 'max-evidence-age-days');
-  const maxPitrEvidenceAgeDays = readNumber(options, 'max-pitr-age-days');
-  const maxAlertTestAgeDays = readNumber(options, 'max-alert-age-days');
-  const evaluation = evaluatePlatformPosture(parsedEvidence.data, {
-    now: deps.now(),
-    ...(maxExportAgeHours === undefined ? {} : { maxExportAgeHours }),
-    ...(maxEvidenceAgeDays === undefined ? {} : { maxEvidenceAgeDays }),
-    ...(maxPitrEvidenceAgeDays === undefined ? {} : { maxPitrEvidenceAgeDays }),
-    ...(maxAlertTestAgeDays === undefined ? {} : { maxAlertTestAgeDays }),
-    ...(latestExport === undefined ? {} : { latestExport }),
-  });
-  emit(deps, { check: 'platform-posture', ...evaluation });
-  return evaluation.ok ? 0 : 1;
 }
 
 /**
@@ -383,10 +339,10 @@ export async function runCli(
         return commandSelfTest(deps);
       case 'staging-smoke':
         return await commandStagingSmoke(deps, parsed.options);
+      case 'release-tag':
+        return await commandReleaseTag(deps, parsed.options);
       case 'database-posture':
         return await commandDatabasePosture(deps, parsed.options);
-      case 'backup-check':
-        return await commandBackupCheck(deps, parsed.options);
       default:
         deps.stderr(`Unknown command "${parsed.command}".\n\n${USAGE}`);
         return 2;
@@ -424,7 +380,9 @@ function defaultDependencies(): PlatformCliDependencies {
     collectDatabasePosture: (connectionString, options) =>
       collectDatabasePosture(connectionString, options ?? {}),
     readTextFile: async (path) => await readFile(path, 'utf8'),
-    now: () => new Date(),
+    appendTextFile: async (path, text) => {
+      await appendFile(path, text, 'utf8');
+    },
   };
 }
 

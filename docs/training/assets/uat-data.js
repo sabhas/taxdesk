@@ -20,8 +20,8 @@ window.TAXDESK_UAT = [
         id: 'TD-002',
         title: 'Isolated environments',
         cases: [
-          ['Health endpoint reports only safe fields', 'operator', 'pos', 'Staging deployed', ['curl https://<staging-host>/health'], 'Exactly environment, releaseVersion, requestId; environment is "staging"; Cache-Control: no-store'],
-          ['Health endpoint leaks nothing', 'operator', 'neg', 'Staging deployed', ['Inspect the /health body and headers for database names, hosts, or secrets'], 'No connection details, database names, hosts, or secrets appear'],
+          ['Health endpoint reports only safe fields', 'operator', 'pos', 'Vendor staging installed', ['curl https://<staging-host>/health'], 'Exactly environment, releaseVersion, requestId; environment is "staging"; Cache-Control: no-store'],
+          ['Health endpoint leaks nothing', 'operator', 'neg', 'Vendor staging installed', ['Inspect the /health body and headers for database names, hosts, or secrets'], 'No connection details, database names, hosts, or secrets appear'],
         ],
       },
       {
@@ -49,10 +49,10 @@ window.TAXDESK_UAT = [
       },
       {
         id: 'TD-006',
-        title: 'CI and staging deployment',
+        title: 'CI quality gates',
         cases: [
-          ['A merge to main deploys staging', 'operator', 'pos', 'Branch protection on', ['Merge a passing PR', 'Watch CI then deploy-staging.yml', 'Check /health releaseVersion'], 'Staging reports the merged commit SHA; smoke check green'],
-          ['A failing check blocks delivery', 'operator', 'neg', 'Test PR', ['Open a PR with a deliberate lint error'], 'Quality gates fails, merge is blocked, nothing deploys'],
+          ['A merge to main runs CI and deploys nothing', 'operator', 'pos', 'Branch protection on', ['Merge a passing PR', 'Watch the CI workflow'], 'Quality gates, Clean database migrations, and Secret history scan pass; no workflow deploys or connects to a server'],
+          ['A failing check blocks delivery', 'operator', 'neg', 'Test PR', ['Open a PR with a deliberate lint error'], 'Quality gates fails and the merge is blocked'],
           ['PR builds cannot read secrets', 'operator', 'neg', '—', ['Run pnpm ci:workflows', 'Review a PR run log'], 'Policy passes; PR jobs use no environment and no secrets'],
         ],
       },
@@ -64,6 +64,74 @@ window.TAXDESK_UAT = [
           ['Back and forward work', 'any', 'pos', 'Signed in', ['Open Clients, a client, then a case', 'Use browser Back twice and Forward once'], 'Each step shows the matching page'],
           ['Works on a phone', 'any', 'pos', 'Phone width (375px)', ['Open the app', 'Use Open navigation to reach Cases'], 'No sideways scrolling; menu opens and closes; text readable'],
           ['Revoking access needs confirmation', 'admin', 'neg', 'A test user exists', ['Users → Deactivate', 'Cancel the dialog'], 'Nothing changes until the confirmation button is pressed'],
+        ],
+      },
+      {
+        id: 'TD-009',
+        title: 'Container image and install stack',
+        cases: [
+          ['The install stack starts and serves /health', 'operator', 'pos', 'Server with Docker; /opt/taxdesk bundle and env file in place', ['docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d postgres', 'docker compose … run --rm app node /app/database/migrate.js up', 'docker compose … up -d', 'curl -i https://<domain>/health'], '200 with environment and the image release version; Content-Security-Policy, X-Frame-Options DENY, X-Content-Type-Options nosniff and Referrer-Policy no-referrer present; no Server header'],
+          ['PostgreSQL is not reachable from outside', 'operator', 'neg', 'Install stack running', ['From another machine, try to connect to port 5432 on the server', 'Run docker compose … port postgres 5432'], 'The connection is refused and no port is published; the data is in the postgres-data volume'],
+          ['A forged client address does not reach the app', 'operator', 'neg', 'Install stack running', ['Send 16 failed sign-ins with a different username and a different forged X-Forwarded-For and X-TaxDesk-Client-IP each time'], 'The network throttle still applies (a Turnstile check is required) because Caddy replaces the forged values with the real address'],
+          ['The app runs as a non-root user', 'operator', 'pos', 'Install stack running', ['docker compose … exec app id -u'], 'Prints 1000 (the node user), not 0'],
+        ],
+      },
+      {
+        id: 'TD-010',
+        title: 'Provisioning and taxdesk install',
+        cases: [
+          ['Provisioning twice changes nothing', 'operator', 'pos', 'Fresh Ubuntu 24.04 server, release bundle unpacked', ['sudo ./infra/provision.sh --edge-mode direct --ssh-key "<key>"', 'Run the same command again'], 'The second run ends with "0 changed"; password and root SSH sign-in are refused; ufw allows SSH and 80/443; docker and cosign are installed'],
+          ['Cloudflare mode closes 80/443 to everyone else', 'operator', 'neg', 'Server provisioned with --edge-mode cloudflare', ['From a machine outside Cloudflare, open https://<server IP>/'], 'The connection times out or is refused; the site works through the Cloudflare-proxied hostname'],
+          ['Install never shows a secret', 'operator', 'pos', 'Provisioned server, onboarding checklist complete', ['sudo taxdesk install', 'Type each answer; watch the screen while typing the pull token, S3 secret, Turnstile secret and SMTP password'], 'Secret answers are not echoed and never printed; /opt/taxdesk/taxdesk.env is owned by root with mode 600 and holds generated keys'],
+          ['Install prints the first administrator invitation', 'operator', 'pos', 'taxdesk install running', ['Finish the first administrator questions'], 'The stack starts, migrations and auth:bootstrap run, the first backup uploads, and an invitation with the address and username (no password) is printed'],
+          ['The first administrator signs in and sets up MFA', 'admin', 'pos', 'Invitation received', ['Open the address, sign in with the username and first password', 'Scan the QR code and enter a code'], 'MFA is set up, recovery codes are shown once, and the dashboard opens'],
+          ['Doctor reports problems and exits non-zero', 'operator', 'neg', 'Installed server', ['sudo docker stop <project>-backup-1', 'sudo taxdesk doctor; echo $?'], 'SERVICE_BACKUP shows FAIL and the exit code is 1; no secret appears in the output'],
+        ],
+      },
+      {
+        id: 'TD-011',
+        title: 'taxdesk upgrade and rollback',
+        cases: [
+          ['An unsigned image is refused', 'operator', 'neg', 'Installed server', ['sudo taxdesk upgrade <a version not published by the release workflow>'], '"the signature … did not verify. Nothing was changed."; the app keeps running'],
+          ['A failed pre-upgrade backup stops the upgrade', 'operator', 'neg', 'Backup target unreachable (e.g. wrong endpoint in a test install)', ['sudo taxdesk upgrade <next version>'], 'The upgrade stops before any migration and the current release is running again'],
+          ['An upgrade backs up, migrates and waits for /health', 'operator', 'pos', 'Vendor staging on the previous candidate', ['sudo taxdesk upgrade <candidate>', 'curl https://<host>/health'], 'The pre-upgrade backup id is printed, migrations run, and /health reports the new release'],
+          ['A failed migration leaves the app stopped', 'operator', 'neg', 'A test release with a failing migration', ['sudo taxdesk upgrade <test release>', 'sudo taxdesk doctor'], 'The upgrade stops with "Run: taxdesk rollback"; doctor shows UPGRADE and MIGRATIONS failing'],
+          ['Rollback needs the domain typed', 'operator', 'neg', 'An upgrade stopped at migration-failed', ['sudo taxdesk rollback', 'Type yes'], '"not confirmed; nothing was changed."'],
+          ['Rollback restores the data and verifies it', 'operator', 'pos', 'An upgrade stopped at migration-failed', ['sudo taxdesk rollback', 'Type the domain'], 'restore-verify passes (counts, totals, schema), the previous release is healthy, and the administrator can sign in with MFA'],
+        ],
+      },
+      {
+        id: 'TD-012',
+        title: 'Per-install backups and alerts',
+        cases: [
+          ['A backup lands in the firm bucket', 'operator', 'pos', 'Installed server', ['sudo taxdesk backup'], 'Prints ok true and three object keys under <prefix>/<environment>/<id>/; the objects are in the bucket'],
+          ['The install credential cannot delete or replace a backup', 'operator', 'neg', 'Bucket with object lock or 35-day retention', ['sudo taxdesk check-target', 'With the install credential, try to delete a backup object in the bucket tool'], 'check-target passes; the delete is refused; an overwrite only adds a version and the original stays locked'],
+          ['A failed backup raises one alert, then a recovery notice', 'operator', 'neg', 'Alert channel configured', ['Make the backup target unreachable', 'sudo taxdesk backup', 'Wait up to an hour (or restart the backup container)', 'Fix the target and run sudo taxdesk backup'], 'One LAST_BACKUP problem alert arrives (no repeats within 24 hours), then one recovered notice'],
+          ['Test alert reaches the channel', 'operator', 'pos', 'Installed server', ['sudo taxdesk alert-test'], 'The email or webhook message arrives'],
+          ['A restore from the bucket passes restore-verify', 'operator', 'pos', 'A disposable install with the same env file', ['sudo taxdesk backups (read credential)', 'sudo taxdesk restore --object <newest manifest key>'], 'restore-verify passes and the administrator can sign in with MFA on the restored install'],
+        ],
+      },
+      {
+        id: 'TD-013',
+        title: 'Release pipeline and vendor staging',
+        cases: [
+          ['A release candidate is published signed', 'operator', 'pos', 'CHANGELOG.md has an Unreleased section', ['Push tag vX.Y.Z-rc.1', 'Watch the Release workflow', 'cosign verify the image with the release.yml identity'], 'A GitHub prerelease with taxdesk-X.Y.Z-rc.1-bundle.tar.gz, its .sha256 and the notes; the image verifies'],
+          ['A malformed tag publishes nothing', 'operator', 'neg', '—', ['Push tag vX.Y.Z-beta.1 (then delete it)'], 'The Release workflow fails at Validate the release tag; no image or release appears'],
+          ['A final release needs its changelog section', 'operator', 'neg', 'No ## [X.Y.Z] section in CHANGELOG.md', ['pnpm ci:release-tag --tag vX.Y.Z --tags-at-commit vX.Y.Z-rc.1'], 'Fails with CHANGELOG_NOTES; nothing is published'],
+          ['A final release needs a candidate on its commit', 'operator', 'neg', 'No vX.Y.Z-rc.N tag on the commit', ['pnpm ci:release-tag --tag vX.Y.Z --tags-at-commit "$(git tag --points-at HEAD)"'], 'Fails with PROMOTION_CANDIDATE: "No vX.Y.Z-rc.N tag points at this commit"; nothing is published'],
+          ['A final release ships the tested candidate image', 'operator', 'pos', 'vX.Y.Z-rc.N passed vendor staging', ['Tag vX.Y.Z on the candidate\'s commit and push it', 'Compare the digests of :X.Y.Z-rc.N and :X.Y.Z', 'cosign verify :X.Y.Z with identity release.yml@refs/tags/vX.Y.Z'], 'Nothing is rebuilt; both tags have the same digest; the final identity verifies; the release notes name the promoted candidate'],
+          ['No workflow can reach a server', 'operator', 'neg', 'A branch with a workflow step that runs ssh', ['pnpm ci:workflows'], 'Fails with SERVER_ACCESS_FORBIDDEN'],
+          ['Vendor staging passes the smoke check', 'operator', 'pos', 'Vendor staging upgraded to the candidate', ['taxdesk upgrade X.Y.Z-rc.1', 'pnpm ci:staging-smoke --url https://<staging-host> --release X.Y.Z-rc.1'], 'Every check passes, including the web shell, security headers and the help redirect'],
+          ['Testers use the new staging URL', 'any', 'pos', 'Testers given the vendor staging URL', ['Sign in and complete MFA', 'Connect OneDrive on Settings → Storage'], 'Sign-in, the Turnstile widget, and the OneDrive redirect work at the new hostname'],
+        ],
+      },
+      {
+        id: 'TD-014',
+        title: 'Remove Cloudflare hosting',
+        cases: [
+          ['Install config is checked in CI', 'operator', 'pos', '—', ['pnpm ci:config-posture'], 'Every check passes: PostgreSQL unpublished and internal, hardened app containers, pinned images, env example documented and placeholder-only, one client-IP header'],
+          ['A published database port fails CI', 'operator', 'neg', 'A branch that adds ports: [5432:5432] to postgres in deploy/compose.yml', ['pnpm ci:config-posture'], 'Fails with POSTGRES_NO_PUBLISHED_PORT'],
+          ['No Cloudflare hosting is left', 'operator', 'pos', '—', ['git ls-files | grep -E "wrangler|functions/|_headers"', 'ls .github/workflows'], 'Nothing matches; only ci.yml and release.yml remain'],
         ],
       },
     ],
@@ -160,7 +228,7 @@ window.TAXDESK_UAT = [
         cases: [
           ['Turnstile after repeated failures', 'any', 'neg', 'Turnstile keys configured', ['Fail sign-in 5 times for one account'], 'A Turnstile check appears before more attempts'],
           ['Sign-in paused after too many failures', 'any', 'neg', '—', ['Keep failing (10 for one account)'], '"Too many sign-in attempts. Wait a few minutes and try again."'],
-          ['Security headers present', 'operator', 'pos', 'Staging', ['curl -I https://<staging-host>/'], 'Content-Security-Policy and the other headers from public/_headers are present'],
+          ['Security headers present', 'operator', 'pos', 'Staging', ['curl -I https://<staging-host>/'], 'Content-Security-Policy, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy and Cross-Origin-Opener-Policy are present (the app sends them)'],
         ],
       },
       {
@@ -737,8 +805,8 @@ window.TAXDESK_UAT = [
         id: 'TD-707',
         title: 'Backup automation and monitoring',
         cases: [
-          ['Daily export succeeds', 'operator', 'pos', 'Backup secrets and bucket configured', ['Run backup-export.yml'], 'Encrypted dump and manifest in R2; ci:backup-verify green'],
-          ['Failure raises an alert', 'operator', 'neg', 'Test run with a wrong bucket', ['Run the workflow'], 'Issue "Independent backup export failed" opened'],
+          ['Daily export succeeds', 'operator', 'pos', 'Install with its backup bucket configured', ['Run taxdesk backup on the server'], 'Encrypted dump and manifest in the install\'s bucket; taxdesk doctor shows the new last backup'],
+          ['Failure raises an alert', 'operator', 'neg', 'Test install with a wrong bucket', ['Run taxdesk backup'], 'The backup fails, the install\'s alert channel is notified, and taxdesk doctor exits non-zero'],
         ],
       },
       {
@@ -925,7 +993,7 @@ window.TAXDESK_UAT = [
           ['First case is for the month ticked', 'manager', 'pos', 'Client ticked on 15 Nov', ['Check cases on 1 Dec and 1 Jan'], 'Nov case opened on 1 Dec; Dec case on 1 Jan; no October case'],
           ['Existing case is not duplicated', 'admin', 'neg', 'A hand-opened STR Original case for last month', ['Run now'], 'No second case; the run counts it as skipped'],
           ['Closed client skipped', 'admin', 'pos', 'A closed GST client', ['Run now'], 'Listed as "Client is closed" in Recent runs; no case'],
-          ['No client data in logs', 'operator', 'neg', 'Staging logs after a run', ['Search the Worker logs for the run'], 'Only IDs and counts; no names, CNICs, or NTNs'],
+          ['No client data in logs', 'operator', 'neg', 'Vendor staging logs after a run', ['Search the app logs for the run (docker compose logs app)'], 'Only IDs and counts; no names, CNICs, or NTNs'],
         ],
       },
       {

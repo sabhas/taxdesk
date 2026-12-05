@@ -130,13 +130,13 @@
               <tbody>
                 <tr>
                   <td>Feature returns <code>503</code></td>
-                  <td>A Worker secret is missing (MFA, client, or storage keys)</td>
-                  <td><code>wrangler secret list --env &lt;env&gt;</code>, set the missing one, redeploy</td>
+                  <td>A key is missing from the install's env file (MFA, client, or storage keys)</td>
+                  <td>Run <code>taxdesk doctor</code>, set the missing value in <code>/opt/taxdesk/taxdesk.env</code>, restart the app</td>
                 </tr>
                 <tr>
                   <td>Storage page says not configured (<code>STORAGE_NOT_CONFIGURED</code>)</td>
                   <td>No <code>ONEDRIVE_CLIENT_ID</code></td>
-                  <td>Set it in the environment's vars and redeploy</td>
+                  <td>Set it in the install's env file and restart the app</td>
                 </tr>
                 <tr>
                   <td><code>AADSTS50011</code> during the storage connection</td>
@@ -156,12 +156,12 @@
                 <tr>
                   <td>Activation links point to the wrong host</td>
                   <td><code>APP_PUBLIC_URL</code> unset or wrong</td>
-                  <td>Set it to the web host and redeploy the API</td>
+                  <td>On an install it is <code>https://&lt;TAXDESK_DOMAIN&gt;</code>: fix <code>TAXDESK_DOMAIN</code> and restart the app</td>
                 </tr>
                 <tr>
                   <td>Database requests fail locally; <code>/health</code> fine</td>
                   <td>Postgres not running, or a wrong local connection string</td>
-                  <td>Start Postgres; check <code>.env</code> and the Hyperdrive override</td>
+                  <td>Start Postgres (<code>docker compose -f docker-compose.dev.yml up -d</code>); check <code>DATABASE_URL</code> in <code>.env</code></td>
                 </tr>
                 <tr>
                   <td><code>db:migrate:verify</code> checksum mismatch</td>
@@ -174,9 +174,9 @@
                   <td>Grant the schema permissions, or run the first migration as the owner</td>
                 </tr>
                 <tr>
-                  <td>The web app shows a <code>503</code> for <code>/api</code> on Pages</td>
-                  <td>Missing or wrong <code>API</code> service binding</td>
-                  <td>Check <code>packages/web/wrangler.toml</code> and the Pages project's binding</td>
+                  <td>The site does not load, or shows a certificate error</td>
+                  <td>Caddy cannot get a certificate, or the app container is unhealthy</td>
+                  <td>Run <code>taxdesk doctor</code>; check DNS for <code>TAXDESK_DOMAIN</code>, the firewall for the edge mode, and <code>docker compose logs caddy app</code></td>
                 </tr>
                 <tr>
                   <td><code>auth:bootstrap</code> refuses</td>

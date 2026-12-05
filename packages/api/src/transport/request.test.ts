@@ -17,7 +17,7 @@ async function ip(env: Partial<ApiBindings>, headers: Record<string, string>): P
     { headers },
     { ENVIRONMENT: 'development', RELEASE_VERSION: 't', ...env },
   );
-  return (await response.json<{ ip: unknown }>()).ip;
+  return ((await response.json()) as { ip: unknown }).ip;
 }
 
 describe('clientIp', () => {
@@ -69,7 +69,7 @@ describe('effectiveRequestUrl', () => {
       {},
       { ENVIRONMENT: 'development', RELEASE_VERSION: 't', ...env },
     );
-    return (await response.json<{ origin: string }>()).origin;
+    return ((await response.json()) as { origin: string }).origin;
   }
 
   it('takes the HTTPS scheme from an HTTPS public URL behind a TLS proxy', async () => {

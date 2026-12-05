@@ -16,12 +16,10 @@ describe('resolveRuntimeConfig', () => {
     ).toEqual({ environment: 'staging', releaseVersion: '2.0.0' });
   });
 
-  it('strips extra bindings such as Hyperdrive connection strings', () => {
+  it('strips extra values such as database connection strings', () => {
     const config = resolveRuntimeConfig(
       bindings({
-        HYPERDRIVE: {
-          connectionString: 'postgres://app:secret@db.internal:5432/taxdesk',
-        },
+        DATABASE_URL: 'postgres://app:secret@db.internal:5432/taxdesk',
       }),
     );
     expect(config).toEqual({ environment: 'development', releaseVersion: '0.0.0' });

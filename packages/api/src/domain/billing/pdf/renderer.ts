@@ -3,7 +3,7 @@ import type { PdfLayout, PdfTextLine } from './layout.js';
 
 /**
  * Turns a layout into PDF bytes. `pdf-lib` is pure JavaScript, so it runs in
- * the Worker. The renderer is behind an interface so tests and a future
+ * the server without native dependencies. The renderer is behind an interface so tests and a future
  * engine swap never touch the billing domain.
  */
 export interface PdfRenderer {

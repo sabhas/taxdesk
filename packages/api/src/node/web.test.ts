@@ -40,7 +40,6 @@ beforeAll(async () => {
   cookie = (await sessionCookieFor(harness, user)).cookie;
   app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   registerWebRoutes(app, { distDir: dist });
 });
@@ -98,7 +97,7 @@ describe('web app from the API origin', () => {
   it('leaves /api and /health to the API, including its JSON 404', async () => {
     const health = await get('/health');
     expect(health.status).toBe(200);
-    expect((await health.json<{ environment: string }>()).environment).toBe('development');
+    expect(((await health.json()) as { environment: string }).environment).toBe('development');
     const unknown = await get('/api/v1/nope');
     expect(unknown.status).toBe(404);
     expect(unknown.headers.get('Content-Type')).toContain('application/problem+json');
@@ -177,7 +176,6 @@ describe('staff help gate (TD-806)', () => {
   it('fails closed with 503 when the session check cannot be answered', async () => {
     const broken = createApp({
       dependencyFactory: () => Promise.reject(new Error('database down')),
-      clock: harness.now,
     });
     registerWebRoutes(broken, { distDir: dist });
     const response = await broken.request(

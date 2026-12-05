@@ -6,7 +6,7 @@ import { CLIENT_IP_HEADER_PATTERN } from '../transport/request.js';
 /**
  * Environment variables read by the Node server (ADR 0018). Everything else the
  * API understands (`MFA_ENCRYPTION_KEY`, `ONEDRIVE_CLIENT_ID`, and so on) is
- * passed through to the same `ApiBindings` shape the Worker receives.
+ * passed through to the `ApiBindings` shape the Hono app receives.
  */
 const ServerEnvSchema = z.object({
   ENVIRONMENT: DeploymentEnvironmentSchema,
@@ -81,7 +81,7 @@ export function loadServerConfig(
     throw new ServerConfigError(['WEB_DIST_DIR: required outside development']);
   }
 
-  // The Worker `ApiBindings` shape: the validated values plus every other
+  // The `ApiBindings` shape: the validated values plus every other
   // variable, so the existing config resolvers read them unchanged.
   const passthrough = Object.fromEntries(
     Object.entries(defined).filter(([name]) => name !== 'DATABASE_URL'),

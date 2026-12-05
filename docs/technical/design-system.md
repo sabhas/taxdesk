@@ -107,10 +107,9 @@ Use sentence case everywhere. Do not use all-caps labels.
   `App.tsx`. The page starts with `PageHeader`; its `h1` receives focus after
   client-side navigation (not on first load), and the route sets
   `document.title` to "<title> · TaxDesk".
-- **Deep links in production:** Cloudflare Pages serves `index.html` for
-  unknown paths because the build has no top-level `404.html`; do not add
-  one. `public/_routes.json` sends only `/api/*` and `/health` to the Pages
-  Function, so app routes never reach it.
+- **Deep links in production:** the Node server
+  (`packages/api/src/node/web.ts`) serves `index.html` for every path that is
+  not a built file, `/api/*` or `/health`, so a deep link loads the app shell.
 - **Pre-sign-in screens** (sign-in, MFA, activation, session states) use
   `AuthLayout`: an ink brand panel with the ledger rules on wide screens, and
   the form on paper. Use `width="wide"` for content wider than a form, such as

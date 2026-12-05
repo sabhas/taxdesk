@@ -11,9 +11,10 @@ import {
 /**
  * TD-806: publishes the staff help bundle at `/help/`.
  *
- * `vite build` writes it into `dist/help/`; the Pages Function serves it only to
- * signed-in sessions. `vite dev` serves it from memory without the sign-in check
- * (the Pages Function does not run under Vite), rebuilt on every request so
+ * `vite build` writes it into `dist/help/`; the Node server serves it only to
+ * signed-in sessions (`packages/api/src/node/web.ts`). `vite dev` serves it from
+ * memory without the sign-in check (the Node server's web handler does not run
+ * under Vite), rebuilt on every request so
  * guide edits show up on refresh.
  */
 export function helpSite(sourceDir: string = TRAINING_GUIDE_DIR): Plugin {

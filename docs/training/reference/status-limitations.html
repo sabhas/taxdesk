@@ -34,8 +34,8 @@
               <tbody>
                 <tr>
                   <td>0 · Foundation</td>
-                  <td>Yes (TD-001–TD-006). Staging deployed, posture and smoke green.</td>
-                  <td>Posture evidence confirmed by a CI deploy; a failing-check demonstration; TD-007 staging visual check</td>
+                  <td>Yes (TD-001–TD-006). Self-hosted distribution (TD-008–TD-014, ADR 0018) built: one image, the install stack, the <code>taxdesk</code> command, signed releases. Cloudflare hosting code removed.</td>
+                  <td>Vendor staging installed with <code>taxdesk install</code> and a release candidate passing <code>ci:staging-smoke</code> there; UAT testers given its URL; old Cloudflare staging deleted; a failing-check demonstration; TD-007 staging visual check</td>
                 </tr>
                 <tr>
                   <td>1 · Identity and MFA</td>
@@ -70,7 +70,7 @@
                 <tr>
                   <td>7 · Migration and recovery</td>
                   <td>TD-701–TD-705 yes; TD-706–TD-710 tooling and runbooks</td>
-                  <td>Migration 0010, backup secrets and R2, signed migration rehearsal, restore within 4 hours, security sign-off, go/no-go</td>
+                  <td>Migration 0010, each install's backup bucket and keys, signed migration rehearsal, restore within 4 hours, security sign-off, go/no-go</td>
                 </tr>
                 <tr>
                   <td>8 · Pilot and launch</td>
@@ -128,11 +128,8 @@
               administrators have <code>imports.manage</code>. This guide follows the code.
             </li>
             <li>
-              The staging deployment guide's step 4 still shows a placeholder Hyperdrive ID; the
-              real staging ID is committed.
-            </li>
-            <li>
-              The production Hyperdrive ID is still a placeholder. Production does not exist yet.
+              No firm install exists yet. Vendor staging must pass a release candidate before the
+              first firm is installed.
             </li>
             <li>
               Status notes that <code>ci:secrets</code> flagged two synthetic values in an Epic 4

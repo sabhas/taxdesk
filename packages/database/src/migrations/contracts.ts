@@ -7,7 +7,7 @@ import { z } from 'zod';
  * checksum manifest, and the CLI report. They deliberately live in
  * `@taxdesk/database` rather than `@taxdesk/shared`: migrations are an
  * operator/CI concern, not a public API or browser contract, so the schema must
- * never be pulled into the Worker or web bundles.
+ * never be pulled into the server or web bundles.
  */
 
 /**

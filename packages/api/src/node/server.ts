@@ -75,7 +75,7 @@ export async function startServer(options: StartServerOptions): Promise<RunningS
     closeDatabase = database.close;
   }
 
-  const app = createApp({ dependencyFactory, clock });
+  const app = createApp({ dependencyFactory });
 
   if (config.webDistDir !== undefined) {
     if (!existsSync(config.webDistDir)) {

@@ -1,46 +1,13 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
-import type * as Database from '@taxdesk/database';
-import type { SqlExecutor } from '@taxdesk/database';
+import { describe, expect, it } from 'vitest';
+import { DependencyConfigurationError, missingDatabaseFactory } from './dependencies.js';
 
-const createSqlExecutor = vi.fn((): SqlExecutor => ({
-  query: () => Promise.resolve([]),
-  transaction: (work) => work(fakeExecutor()),
-  close: () => Promise.resolve(),
-}));
-function fakeExecutor(): SqlExecutor {
-  return createSqlExecutor();
-}
-
-vi.mock('@taxdesk/database', async (importOriginal) => ({
-  ...(await importOriginal<typeof Database>()),
-  createSqlExecutor,
-}));
-
-const { createDefaultDependencies, HYPERDRIVE_EXECUTOR_OPTIONS } =
-  await import('./dependencies.js');
-
-describe('createDefaultDependencies', () => {
-  afterEach(() => {
-    createSqlExecutor.mockClear();
+describe('missingDatabaseFactory', () => {
+  // The Node server always passes a factory over its shared pool. Without one
+  // there is no database, and database-backed routes must answer 503 rather
+  // than guess a connection.
+  it('rejects with a configuration error instead of opening a connection', async () => {
+    await expect(
+      missingDatabaseFactory({ ENVIRONMENT: 'development', RELEASE_VERSION: 'test' }),
+    ).rejects.toBeInstanceOf(DependencyConfigurationError);
   });
-
-  // Hyperdrive does not answer a client TLS handshake: requiring TLS on the
-  // Worker side hangs every connection until the connect timeout.
-  it.each(['development', 'staging', 'production'] as const)(
-    'connects to Hyperdrive without client-side TLS in %s',
-    async (environment) => {
-      const dependencies = await createDefaultDependencies({
-        ENVIRONMENT: environment,
-        RELEASE_VERSION: 'test',
-        HYPERDRIVE: { connectionString: 'postgres://user:password@hyperdrive.local:5432/db' },
-      });
-
-      expect(createSqlExecutor).toHaveBeenCalledWith(
-        'postgres://user:password@hyperdrive.local:5432/db',
-        HYPERDRIVE_EXECUTOR_OPTIONS,
-      );
-      expect(HYPERDRIVE_EXECUTOR_OPTIONS.requireTls).toBe(false);
-      await dependencies.close();
-    },
-  );
 });

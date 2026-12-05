@@ -2,16 +2,14 @@ import { DeploymentEnvironmentSchema, type DeploymentEnvironment } from '@taxdes
 import { z } from 'zod';
 
 /**
- * Bindings supplied to the Worker by Wrangler. Non-secret values arrive from
- * `[vars]`; Hyperdrive supplies the pooled database connection string. Secret
- * values are never read by the health endpoint and are not part of this shape.
+ * Per-request configuration the Node server passes to the Hono app, read from
+ * the process environment (`node/config.ts`). Secret values are never read by
+ * the health endpoint. The database connection is not part of this shape: the
+ * server owns one shared pool (`node/database.ts`).
  */
 export interface ApiBindings {
   ENVIRONMENT: DeploymentEnvironment;
   RELEASE_VERSION: string;
-  HYPERDRIVE?: {
-    connectionString: string;
-  };
   MFA_ENCRYPTION_KEY?: string;
   CLIENT_DATA_ENCRYPTION_KEY?: string;
   CLIENT_IDENTIFIER_INDEX_KEY?: string;
@@ -26,7 +24,7 @@ export interface ApiBindings {
   APP_PUBLIC_URL?: string;
   /**
    * The one request header the trusted proxy sets to the caller's address
-   * (for example `X-Client-IP`, or `CF-Connecting-IP` on Cloudflare). When
+   * (`X-TaxDesk-Client-IP` behind the install's Caddy). When
    * unset, the Node server uses the socket address.
    */
   CLIENT_IP_HEADER?: string;
@@ -47,7 +45,7 @@ export interface RuntimeConfig {
 
 /**
  * Validates the deployment configuration required to serve the API. Extra
- * bindings (for example `HYPERDRIVE`) are allowed but stripped, so downstream
+ * values (for example `DATABASE_URL`) are allowed but stripped, so downstream
  * code can only consume the environment and release version.
  */
 export function resolveRuntimeConfig(env: ApiBindings): RuntimeConfig {

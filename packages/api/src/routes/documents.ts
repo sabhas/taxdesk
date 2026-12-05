@@ -22,7 +22,7 @@ import { parseJsonBody, requireIfMatch, setEtag } from '../transport/request.js'
 /**
  * Document, upload, and reconciliation routes (TD-405–TD-410). Routes parse
  * and map only; every authorization and storage rule lives in
- * `DocumentService`. Bytes are proxied through the Worker: the browser never
+ * `DocumentService`. Bytes are proxied through the API: the browser never
  * talks to the storage provider directly.
  */
 export const documentRoutes = new Hono<AppEnv>();

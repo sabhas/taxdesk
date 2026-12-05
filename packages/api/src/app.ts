@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { AppInfoSchema, HealthSchema } from '@taxdesk/shared';
 import { resolveRuntimeConfig } from './config.js';
-import { createDefaultDependencies, type DependencyFactory } from './dependencies.js';
+import { missingDatabaseFactory, type DependencyFactory } from './dependencies.js';
 import { AppInfoService } from './domain/app-info-service.js';
 import { HealthService } from './domain/health-service.js';
 import { AuthError } from './domain/auth/errors.js';
@@ -31,11 +31,11 @@ import type { AppEnv } from './types.js';
 
 export interface CreateAppOptions {
   /**
-   * Tests inject an in-memory repository graph. Production uses the default
-   * factory, which builds a request-scoped PostgreSQL executor.
+   * Tests inject an in-memory repository graph; the Node server passes a
+   * factory over its shared PostgreSQL pool. Without one, database-backed
+   * routes answer 503.
    */
   readonly dependencyFactory?: DependencyFactory;
-  readonly clock?: () => Date;
 }
 
 const PROTECTED_PREFIXES = [
@@ -87,9 +87,7 @@ function titleForStatus(status: number): string {
 }
 
 export function createApp(options: CreateAppOptions = {}): Hono<AppEnv> {
-  const clock = options.clock ?? (() => new Date());
-  const dependencyFactory =
-    options.dependencyFactory ?? ((env) => createDefaultDependencies(env, clock));
+  const dependencyFactory = options.dependencyFactory ?? missingDatabaseFactory;
 
   const app = new Hono<AppEnv>();
 

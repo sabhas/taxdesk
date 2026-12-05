@@ -16,15 +16,10 @@ export interface WorkflowPolicyResult {
 
 const WORKFLOW_DIRECTORY = '.github/workflows';
 
-const REQUIRED_WORKFLOWS = [
-  'ci.yml',
-  'deploy-staging.yml',
-  'platform-posture.yml',
-  'backup-export.yml',
-];
+const REQUIRED_WORKFLOWS = ['ci.yml', 'release.yml'];
 
-/** Scheduled jobs that alert an operator by opening an issue (TD-006, TD-707). */
-const ALERTING_WORKFLOWS = new Set(['platform-posture.yml', 'backup-export.yml']);
+/** The one workflow that publishes a release (TD-013). */
+const RELEASE_WORKFLOW = 'release.yml';
 
 const CI_REQUIRED_COMMANDS = [
   'pnpm install --frozen-lockfile',
@@ -33,16 +28,68 @@ const CI_REQUIRED_COMMANDS = [
   'pnpm test',
   'pnpm db:migrate:verify',
   'pnpm ci:secrets',
+  'pnpm ci:workflows',
   'pnpm ci:config-posture',
   'pnpm build',
 ];
 
-const WRITE_PERMISSION_PATTERN =
-  /^\s+(?:actions|checks|contents|deployments|id-token|packages|pull-requests|security-events|statuses):\s*write\b/m;
+/** Write scopes no workflow may request. */
+const FORBIDDEN_WRITE_PATTERN =
+  /^\s+(?:actions|attestations|checks|deployments|discussions|issues|pages|pull-requests|repository-projects|security-events|statuses):\s*write\b/m;
 
-const ISSUES_WRITE_PATTERN = /^\s+issues:\s*write\b/m;
+/**
+ * Write scopes only the release workflow may request, and only on its
+ * publishing job: `contents` to create the GitHub Release, `packages` to push
+ * the image, `id-token` for keyless cosign signing.
+ */
+const RELEASE_WRITE_PATTERN = /^\s+(?:contents|packages|id-token):\s*write\b/m;
 
 const PINNED_ACTION_PATTERN = /^(?:v\d+(?:\.\d+){0,2}|[0-9a-f]{40})$/;
+const COMMIT_SHA_PATTERN = /^[0-9a-f]{40}$/;
+
+/**
+ * Commands that reach a server or a cluster. Installs are updated only by an
+ * operator on the server (ADR 0018), so no workflow may connect to one.
+ */
+const SERVER_COMMANDS: readonly { label: string; pattern: RegExp }[] = [
+  {
+    label: 'ssh/scp/sftp/rsync',
+    pattern: /(?<![\w./-])(?:ssh|ssh-keyscan|ssh-add|scp|sftp|rsync|sshpass)(?![\w-])/,
+  },
+  { label: 'kubectl/helm', pattern: /(?<![\w./-])(?:kubectl|helm)(?![\w-])/ },
+  { label: 'a remote Docker host', pattern: /\bDOCKER_HOST\b|\bdocker\s+(?:-H|--host)\b/ },
+  { label: 'a Docker context', pattern: /\bdocker\s+context\b/ },
+  { label: 'wrangler', pattern: /(?<![\w./-])wrangler(?![\w-])/ },
+];
+
+/** Actions that open a shell, copy files or deploy to a server or hosting provider. */
+const SERVER_ACTION_PATTERN =
+  /(?:ssh|scp|sftp|rsync|kube|helm|ansible|terraform|wrangler|cloudflare|deploy|remote)/i;
+
+/** Secret names that would hold a server or database credential. */
+const SERVER_SECRET_PATTERN =
+  /(?:SSH|HOST|SERVER|DEPLOY|DATABASE_URL|KUBE|CLOUDFLARE|PRIVATE_KEY|PASSWORD)/i;
+
+/** Removes YAML comments so prose about a forbidden tool is not flagged. */
+function withoutComments(content: string): string {
+  return content
+    .split('\n')
+    .map((line) => line.replace(/(^|\s)#.*$/, '$1'))
+    .join('\n');
+}
+
+/** The body of the top-level `permissions:` block. */
+function topLevelPermissions(content: string): string {
+  const match = /^permissions:[^\n]*\n((?:[ \t]+[^\n]*\n?)*)/m.exec(content);
+  const inline = /^permissions:\s*(\S[^\n]*)$/m.exec(content)?.[1] ?? '';
+  return `${inline}\n${match?.[1] ?? ''}`;
+}
+
+/** The `on:` block of a workflow. */
+function triggerBlock(content: string): string {
+  const match = /^on:[^\n]*\n((?:[ \t]+[^\n]*\n?|\s*\n)*)/m.exec(content);
+  return match?.[1] ?? /^on:\s*(\S[^\n]*)$/m.exec(content)?.[1] ?? '';
+}
 
 function hasPullRequestTrigger(content: string): boolean {
   return /^\s{2,8}pull_request\s*:/m.test(content);
@@ -97,18 +144,51 @@ function violationsForWorkflow(file: string, content: string): WorkflowViolation
     add('PERMISSIONS_MISSING', 'Every workflow must declare top-level read-only permissions.');
   }
 
-  if (WRITE_PERMISSION_PATTERN.test(content)) {
+  if (/write\b|write-all/.test(topLevelPermissions(content))) {
+    add(
+      'TOP_LEVEL_WRITE_PERMISSION',
+      'Top-level permissions must be read-only; grant a write scope on the one job that needs it.',
+    );
+  }
+
+  if (FORBIDDEN_WRITE_PATTERN.test(content) || content.includes('write-all')) {
     add('WRITE_PERMISSION', 'Workflows must not request write permissions they do not need.');
   }
 
-  if (
-    ISSUES_WRITE_PATTERN.test(content) &&
-    !(ALERTING_WORKFLOWS.has(file) && content.includes('gh issue create'))
-  ) {
+  if (file !== RELEASE_WORKFLOW && RELEASE_WRITE_PATTERN.test(content)) {
     add(
       'WRITE_PERMISSION',
-      'Only the scheduled posture and backup alert workflows may request issues: write.',
+      'Only release.yml may request contents, packages or id-token write permissions.',
     );
+  }
+
+  const code = withoutComments(content);
+  for (const command of SERVER_COMMANDS) {
+    if (command.pattern.test(code)) {
+      add(
+        'SERVER_ACCESS_FORBIDDEN',
+        `Workflows must not connect to a server or install (found ${command.label}).`,
+      );
+    }
+  }
+
+  for (const reference of usesReferences(content)) {
+    if (!reference.startsWith('./') && SERVER_ACTION_PATTERN.test(reference.split('@')[0] ?? '')) {
+      add(
+        'SERVER_ACTION_FORBIDDEN',
+        `Action "${reference}" reaches a server or hosting provider; workflows only publish releases.`,
+      );
+    }
+  }
+
+  for (const match of content.matchAll(/\bsecrets\.([A-Za-z0-9_]+)/g)) {
+    const name = match[1] ?? '';
+    if (SERVER_SECRET_PATTERN.test(name)) {
+      add(
+        'SERVER_SECRET_FORBIDDEN',
+        `Secret "${name}" looks like a server or database credential; no workflow may hold one.`,
+      );
+    }
   }
 
   for (const reference of usesReferences(content)) {
@@ -172,6 +252,85 @@ function violationsForWorkflow(file: string, content: string): WorkflowViolation
   return violations;
 }
 
+/**
+ * The release workflow (TD-013): runs only on a version tag, validates the tag
+ * shape, passes the full CI gate, signs the pushed image keylessly, promotes a
+ * candidate's digest to the final tag instead of rebuilding, and publishes a
+ * GitHub Release. It needs no stored secret at all.
+ */
+function releaseWorkflowViolations(file: string, content: string): WorkflowViolation[] {
+  const violations: WorkflowViolation[] = [];
+  const add = (ruleId: string, message: string): void => {
+    violations.push({ file, ruleId, message });
+  };
+  const triggers = triggerBlock(content);
+  const code = withoutComments(content);
+
+  const tagOnly =
+    /^\s+push\s*:/m.test(triggers) &&
+    /^\s+tags\s*:/m.test(triggers) &&
+    /['"]?v\*['"]?/.test(triggers) &&
+    !/^\s+(?:branches|branches-ignore|paths)\s*:/m.test(triggers) &&
+    !/^\s+(?:pull_request|pull_request_target|workflow_dispatch|workflow_run|schedule|repository_dispatch|release)\s*:/m.test(
+      triggers,
+    );
+  if (!tagOnly) {
+    add('RELEASE_TRIGGER', 'release.yml must run only on pushed v* tags.');
+  }
+  if (!invokesCommand(code, 'pnpm ci:release-tag')) {
+    add(
+      'RELEASE_TAG_VALIDATION_MISSING',
+      'release.yml must validate the tag with pnpm ci:release-tag.',
+    );
+  }
+  if (
+    !/uses:\s*\.\/\.github\/workflows\/ci\.yml\b/.test(code) &&
+    !invokesCommand(code, 'pnpm verify')
+  ) {
+    add('RELEASE_GATE_MISSING', 'release.yml must pass the CI gate before publishing.');
+  }
+  if (!/\bghcr\.io\//.test(code) || !/\bdocker\s+push\b/.test(code)) {
+    add('RELEASE_REGISTRY_MISSING', 'release.yml must push the image to ghcr.io.');
+  }
+  if (!/\bdocker\s+buildx\s+imagetools\s+create\b/.test(code)) {
+    add(
+      'RELEASE_PROMOTION_MISSING',
+      'release.yml must promote the tested candidate digest to a final tag (docker buildx imagetools create), not rebuild it.',
+    );
+  }
+  if (!/\bcosign\s+sign\b/.test(code) || !/\bcosign\s+verify\b/.test(code)) {
+    add(
+      'RELEASE_SIGNING_MISSING',
+      'release.yml must sign the pushed image with cosign and verify it.',
+    );
+  }
+  if (/\bcosign\s+sign\b[^\n]*--key\b/.test(code)) {
+    add('RELEASE_SIGNING_KEY_FORBIDDEN', 'Release signing is keyless; no signing key may be used.');
+  }
+  if (!/\bgh\s+release\s+create\b/.test(code)) {
+    add('RELEASE_PUBLISH_MISSING', 'release.yml must publish a GitHub Release.');
+  }
+  if (/\bsecrets\./.test(code)) {
+    add(
+      'RELEASE_SECRET_FORBIDDEN',
+      'release.yml must use only the job token and OIDC, never a stored secret.',
+    );
+  }
+  for (const reference of usesReferences(content)) {
+    if (reference.startsWith('./')) {
+      continue;
+    }
+    const ref = reference.slice(reference.lastIndexOf('@') + 1);
+    if (!COMMIT_SHA_PATTERN.test(ref)) {
+      add(
+        'RELEASE_ACTION_NOT_SHA_PINNED',
+        `Action "${reference}" in the release workflow must be pinned to a full commit SHA.`,
+      );
+    }
+  }
+  return violations;
+}
+
 function workflowSpecificViolations(file: string, content: string): WorkflowViolation[] {
   const violations: WorkflowViolation[] = [];
   const add = (ruleId: string, message: string): void => {
@@ -198,66 +357,8 @@ function workflowSpecificViolations(file: string, content: string): WorkflowViol
     }
   }
 
-  if (file === 'deploy-staging.yml') {
-    if (!hasEnvironment(content, 'staging')) {
-      add('STAGING_ENVIRONMENT_MISSING', 'Staging deployment must run in the staging environment.');
-    }
-    for (const command of [
-      'pnpm db:migrate',
-      'pnpm db:migrate:status',
-      'pnpm ci:config-posture',
-      'pnpm ci:db-posture',
-      'pnpm ci:backup-check',
-      'pnpm deploy:api:staging',
-      'pnpm deploy:web:staging',
-      'pnpm ci:staging-smoke',
-    ]) {
-      if (!runsCommand(content, command)) {
-        add('DEPLOY_STEP_MISSING', `Staging deployment step is missing: ${command}.`);
-      }
-    }
-    if (content.includes('secrets.PRODUCTION')) {
-      add('PRODUCTION_SECRET_IN_STAGING', 'The staging workflow must not read production secrets.');
-    }
-  }
-
-  if (file === 'platform-posture.yml') {
-    if (!/^\s{2}schedule\s*:/m.test(content)) {
-      add('RECOVERY_SCHEDULE_MISSING', 'The platform posture check must run on a schedule.');
-    }
-    if (!runsCommand(content, 'pnpm ci:backup-check')) {
-      add('BACKUP_CHECK_MISSING', 'The scheduled check must run the backup/posture gate.');
-    }
-    if (!content.includes('if: failure()')) {
-      add('ALERT_STEP_MISSING', 'A failed check must run an operator alert step.');
-    }
-    if (!content.includes('gh issue create')) {
-      add('ALERT_CHANNEL_MISSING', 'A failed check must open an operator-visible issue.');
-    }
-    if (!invokesCommand(content, 'pnpm ci:backup-verify')) {
-      add(
-        'EXPORT_VERIFY_MISSING',
-        'The scheduled check must verify the latest independent export manifest.',
-      );
-    }
-  }
-
-  if (file === 'backup-export.yml') {
-    if (!/^\s{2}schedule\s*:/m.test(content)) {
-      add('BACKUP_SCHEDULE_MISSING', 'The independent export must run on a schedule.');
-    }
-    if (!hasEnvironment(content)) {
-      add('BACKUP_ENVIRONMENT_MISSING', 'The export must run in a protected environment.');
-    }
-    if (!runsCommand(content, 'pnpm ops:backup-export')) {
-      add('BACKUP_EXPORT_MISSING', 'The workflow must run the encrypted export.');
-    }
-    if (!content.includes('if: failure()') || !content.includes('gh issue create')) {
-      add('ALERT_STEP_MISSING', 'A failed export must open an operator-visible issue.');
-    }
-    if (content.includes('secrets.PRODUCTION')) {
-      add('PRODUCTION_SECRET_IN_STAGING', 'The staging export must not read production secrets.');
-    }
+  if (file === RELEASE_WORKFLOW) {
+    violations.push(...releaseWorkflowViolations(file, content));
   }
 
   return violations;

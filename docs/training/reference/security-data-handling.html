@@ -57,11 +57,11 @@
 
           <h2 id="operators">For operators</h2>
           <ul>
-            <li>Separate secrets per environment, stored in Cloudflare and GitHub and in an offline vault. Never in git, chat, or tickets.</li>
+            <li>Separate secrets per install. Each install keeps its secrets only in its own root-only env file on the server, with a copy of the backup key in an offline vault. Never in git, GitHub, chat, or tickets.</li>
             <li>Never run <code>auth:recover</code> or migrations against a non-test database without approval, and record why.</li>
             <li>Prefer interactive prompts: command-line passwords end up in shell history.</li>
             <li>Delete decrypted backup files (<code>restore.dump</code>) as soon as a restore is verified.</li>
-            <li>Use a least-privilege database role for the app, and a read-only one for backups.</li>
+            <li>Know the database role the app uses: today the app connects as the install's own <code>taxdesk</code> database role, which owns the database. A separate least-privilege application role is an open hardening item, so keep the database on the install's internal network and never publish its port.</li>
           </ul>
 
           <h2 id="test-data">Test and training data</h2>

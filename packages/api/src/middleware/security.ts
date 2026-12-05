@@ -7,8 +7,9 @@ const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
  * Headers for the web application: the shell, its assets, and the staff help.
- * These are the rules `packages/web/public/_headers` carried on Cloudflare
- * Pages. `script-src` and `frame-src` allow the Turnstile widget.
+ * This map is the single source of truth for them (the retired Cloudflare
+ * Pages `_headers` file carried the same rules). `script-src` and `frame-src`
+ * allow the Turnstile widget.
  */
 export const WEB_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'Content-Security-Policy':

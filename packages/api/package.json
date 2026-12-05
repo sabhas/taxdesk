@@ -13,7 +13,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/index.ts --bundle --format=esm --platform=node --outfile=dist/index.js && pnpm run build:server",
+    "build": "pnpm run build:server && pnpm run build:cli",
     "build:server": "esbuild src/node/main.ts --bundle --format=esm --platform=node --target=node22 --outfile=dist/server.js --banner:js=\"import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);\"",
     "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local --env-file-if-exists=.dev.vars src/node/dev.ts",
     "start": "node dist/server.js",
@@ -33,7 +33,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20241224.0",
     "@types/node": "^22.10.2",
     "esbuild": "^0.25.12",
     "tsx": "^4.23.15",

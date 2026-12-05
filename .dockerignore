@@ -1,0 +1,29 @@
+# Build context for the TaxDesk image. Never send secrets, local databases or
+# build output to the Docker daemon.
+.git
+.github
+.pi
+.pi-sandbox
+.claude
+.pnpm-store
+**/node_modules
+**/dist
+**/coverage
+**/*.tsbuildinfo
+**/.wrangler
+**/.dev.vars
+.env
+.env.*
+**/.env
+**/.env.*
+.DS_Store
+**/.DS_Store
+
+# Only the training guide is needed (the web build turns it into /help/).
+docs/*
+!docs/training
+Initial Brain Storm
+deploy
+infra
+Dockerfile
+.dockerignore

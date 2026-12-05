@@ -1,0 +1,233 @@
+name: Release
+
+# TD-013: on a version tag, publish a signed image and a GitHub Release, and
+# nothing else. No job holds a server credential or connects to an install:
+# operators upgrade each install themselves with `taxdesk upgrade <version>`
+# (docs/guides/release.md). `pnpm ci:workflows` enforces this.
+#
+#   vX.Y.Z-rc.N  release candidate -> builds the image, GitHub prerelease,
+#                proven on vendor staging
+#   vX.Y.Z       final release     -> does NOT rebuild: promotes the signed
+#                image of the highest vX.Y.Z-rc.N tagged on the same commit
+#
+# Any other tag shape, or a final tag whose commit carries no candidate, fails
+# the first job. A candidate image is pushed to ghcr.io/<owner>/taxdesk:<version>
+# with the job token and signed with cosign keyless (GitHub OIDC), so there is
+# no signing key or registry secret to leak. A final release copies the
+# candidate's verified digest to the X.Y.Z tag and signs that digest again, so
+# installs verify the exact identity release.yml@refs/tags/vX.Y.Z.
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Validate the release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      prerelease: ${{ steps.release.outputs.prerelease }}
+      candidate_tag: ${{ steps.release.outputs.candidate_tag }}
+      candidate_version: ${{ steps.release.outputs.candidate_version }}
+      notes: ${{ steps.release.outputs.notes }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # Full history and every tag, so a final tag can find its candidate.
+          fetch-depth: 0
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+        with:
+          run_install: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # A final vX.Y.Z needs a vX.Y.Z-rc.N on the same commit; the highest N
+      # is the candidate it promotes. A candidate needs no other tag.
+      - name: Validate the tag, find its candidate and read its changelog notes
+        id: release
+        run: |
+          RELEASE_TAGS_AT_COMMIT="$(git tag --points-at HEAD)"
+          export RELEASE_TAGS_AT_COMMIT
+          pnpm ci:release-tag
+
+  gate:
+    name: CI gate
+    needs: tag
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Build, sign and publish
+    needs: [tag, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # Only this job can write: the release (contents), the image (packages) and
+    # the OIDC token cosign signs with (id-token). It installs no npm packages
+    # on the runner; a candidate's image build runs them inside the Docker build.
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.tag.outputs.version }}
+      PRERELEASE: ${{ needs.tag.outputs.prerelease }}
+      CANDIDATE_TAG: ${{ needs.tag.outputs.candidate_tag }}
+      CANDIDATE_VERSION: ${{ needs.tag.outputs.candidate_version }}
+      OIDC_ISSUER: https://token.actions.githubusercontent.com
+      OWNER: ${{ github.repository_owner }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Install cosign
+        uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          # Keep in step with the cosign version infra/provision.sh installs.
+          cosign-release: v3.1.6
+
+      - name: Name the image
+        run: |
+          owner="$(printf '%s' "$OWNER" | tr '[:upper:]' '[:lower:]')"
+          echo "IMAGE=ghcr.io/${owner}/taxdesk" >> "$GITHUB_ENV"
+
+      - name: Log in to GitHub Container Registry
+        env:
+          REGISTRY_TOKEN: ${{ github.token }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Build and push the candidate image
+        if: env.PRERELEASE == 'true'
+        run: |
+          docker build \
+            --build-arg "VERSION=${VERSION}" \
+            --label "org.opencontainers.image.source=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --label "org.opencontainers.image.revision=${GITHUB_SHA}" \
+            --tag "${IMAGE}:${VERSION}" \
+            .
+          docker push "${IMAGE}:${VERSION}"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}:${VERSION}")"
+          case "$digest" in
+            "${IMAGE}@sha256:"*) ;;
+            *) echo "::error::Could not read the pushed image digest."; exit 1 ;;
+          esac
+          echo "IMAGE_DIGEST=${digest}" >> "$GITHUB_ENV"
+
+      # A final release ships exactly the bytes its candidate was tested with:
+      # the candidate's digest, verified against the candidate's own signing
+      # identity, is copied to the final tag. Nothing is rebuilt.
+      - name: Find and verify the candidate image
+        if: env.PRERELEASE != 'true'
+        run: |
+          if [ -z "$CANDIDATE_TAG" ] || [ -z "$CANDIDATE_VERSION" ]; then
+            echo "::error::A final release needs a vX.Y.Z-rc.N candidate tagged on the same commit."
+            exit 1
+          fi
+          digest="$(docker buildx imagetools inspect "${IMAGE}:${CANDIDATE_VERSION}" --format '{{json .Manifest}}' | jq -r '.digest')"
+          if ! printf '%s' "$digest" | grep -Eq '^sha256:[0-9a-f]{64}$'; then
+            echo "::error::Candidate image ${IMAGE}:${CANDIDATE_VERSION} was not found. Did the ${CANDIDATE_TAG} release run succeed?"
+            exit 1
+          fi
+          if ! cosign verify \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --certificate-identity "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml@refs/tags/${CANDIDATE_TAG}" \
+            "${IMAGE}@${digest}" > /dev/null; then
+            echo "::error::The ${CANDIDATE_TAG} image is not signed by its release run; tag a new candidate."
+            exit 1
+          fi
+          echo "IMAGE_DIGEST=${IMAGE}@${digest}" >> "$GITHUB_ENV"
+
+      - name: Promote the candidate digest to the final tag
+        if: env.PRERELEASE != 'true'
+        run: |
+          docker buildx imagetools create --tag "${IMAGE}:${VERSION}" "$IMAGE_DIGEST"
+          promoted="$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r '.digest')"
+          if [ "${IMAGE}@${promoted}" != "$IMAGE_DIGEST" ]; then
+            echo "::error::${IMAGE}:${VERSION} does not point at the candidate digest."
+            exit 1
+          fi
+
+      # Signs under this run's identity (release.yml@refs/tags/<this tag>). For a
+      # final release this adds a second signature to the candidate's digest.
+      - name: Sign the image (keyless)
+        run: cosign sign --yes "$IMAGE_DIGEST"
+
+      - name: Verify the signature the way installs do
+        run: |
+          cosign verify \
+            --certificate-oidc-issuer "$OIDC_ISSUER" \
+            --certificate-identity "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/.github/workflows/release.yml@${GITHUB_REF}" \
+            "$IMAGE_DIGEST" > /dev/null
+
+      - name: Build the install bundle
+        run: |
+          for required in deploy CHANGELOG.md; do
+            if [ ! -e "$required" ]; then
+              echo "::error::The bundle needs ${required}."
+              exit 1
+            fi
+          done
+          root="taxdesk-${VERSION}"
+          work="$(mktemp -d)"
+          mkdir -p "${work}/${root}"
+          cp -R deploy "${work}/${root}/deploy"
+          if [ -d infra ]; then
+            cp -R infra "${work}/${root}/infra"
+          elif [ "$PRERELEASE" = "true" ]; then
+            echo "::warning::infra/ does not exist yet; this candidate bundle has no provisioning files."
+          else
+            echo "::error::A final release bundle needs infra/."
+            exit 1
+          fi
+          cp CHANGELOG.md "${work}/${root}/CHANGELOG.md"
+          printf '%s\n' "$VERSION" > "${work}/${root}/VERSION"
+          printf '%s\n' "$IMAGE_DIGEST" > "${work}/${root}/IMAGE"
+          bundle="taxdesk-${VERSION}-bundle.tar.gz"
+          tar -C "$work" --owner=0 --group=0 --numeric-owner -czf "$bundle" "$root"
+          sha256sum "$bundle" > "${bundle}.sha256"
+          echo "BUNDLE=${bundle}" >> "$GITHUB_ENV"
+
+      - name: Publish the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NOTES: ${{ needs.tag.outputs.notes }}
+        run: |
+          {
+            printf '%s\n\n' "$NOTES"
+            printf 'Image: `%s:%s`\n\n' "$IMAGE" "$VERSION"
+            printf 'Digest: `%s`\n\n' "$IMAGE_DIGEST"
+            printf 'Signed keylessly by `.github/workflows/release.yml` at `%s`.\n' "$GITHUB_REF"
+            if [ "$PRERELEASE" != "true" ]; then
+              printf '\nPromoted unchanged from candidate `%s` (same commit and digest).\n' "$CANDIDATE_TAG"
+            fi
+          } > release-notes.md
+          flags=(--verify-tag --title "TaxDesk ${VERSION}" --notes-file release-notes.md)
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          else
+            flags+=(--latest)
+          fi
+          gh release create "$GITHUB_REF_NAME" "$BUNDLE" "${BUNDLE}.sha256" "${flags[@]}"

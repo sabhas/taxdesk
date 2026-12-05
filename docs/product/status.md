@@ -3,14 +3,35 @@ title: Implementation status
 status: accepted
 version: 1.0
 owners: [product, engineering]
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-05
 ---
 
 # Implementation status
 
 **Current focus:** Sprint 1 implementation is complete. TD-001 to TD-005 are done, and TD-006 now provides the CI gates, staging delivery workflow, pull-request secret isolation, database/recovery posture checks, and operator alerting. Staging is deployed, migrated, green on `ci:db-posture` after its admin role was replaced with a least-privilege non-owner role, and serves a 15/15 staging smoke check; that check caught and the fix closed an environment-reporting defect in `/api/v1/app-info`. The staging posture evidence record, the first CI-driven staging deploy, and the branch-protection demonstration remain to be captured in Sprint Review.
 
-**Hosting change (proposed 2026-11-20, accepted 2026-12-05):** TaxDesk will be sold as a product installed once per firm on a server, instead of running on Cloudflare. [ADR 0018](../adr/0018-self-hosted-distributable-deployment.md) and [ADR 0019](../adr/0019-per-install-backups.md) record the decisions, and TD-008–TD-014 in the Epic 0 PRD deliver them before Epic 8. The Product Owner accepted both ADRs on 2026-12-05, starting with TD-008. TD-008 (Node.js runtime) is implemented locally (2026-12-05): the Hono app runs under `@hono/node-server` as one process serving the API, web app, session-gated `/help/`, web security headers, and the in-process daily sales tax job, with a shared PostgreSQL pool, `SIGTERM` draining, and a trusted-proxy client-IP header; `pnpm dev:api` now runs it, with `docker-compose.dev.yml` for PostgreSQL 17. The Worker entry and Cloudflare staging are untouched until TD-014. Verified locally (`/verify-story`, 2026-12-05): 8 of 9 criteria met, and the audit's wording, example-file, and logging gaps are closed. The `docker-compose.dev.yml` database was validated (`docker compose config`) but not started, because the container runtime was not running, so that half of the dev-server criterion is still open. The dev API and Vite proxy were exercised together against a local PostgreSQL. It awaits a compose run, vendor staging (TD-013), and Sprint Review. TD-009–TD-014 are not started. The Cloudflare staging stays as it is until TD-013 replaces it, so the staging gaps listed below for Epics 1–7 can be closed on the new vendor staging instead. The Product Owner accepted a one-day recovery point for now; continuous WAL archiving must be decided again before the first firm stores real data.
+**Hosting change (accepted 2026-12-05):** TaxDesk is sold as a product installed once per firm on a server, instead of running on Cloudflare ([ADR 0018](../adr/0018-self-hosted-distributable-deployment.md), [ADR 0019](../adr/0019-per-install-backups.md)). TD-008–TD-014 are implemented locally (2026-12-05). The work covers:
+
+- the Node runtime, with `docker-compose.dev.yml` now run against PostgreSQL 17;
+- one non-root image and a Compose stack (`app`, internal-only `postgres:17`, `caddy` in `direct` or `cloudflare` edge mode, and `backup`);
+- `infra/provision.sh` and cloud-init;
+- the `taxdesk` host CLI (`install`, `doctor`, `backup`, `upgrade`, `rollback`, `restore`);
+- daily encrypted backups to each install's own upload-only S3 target, with email/webhook alerts;
+- a release workflow that builds and keyless-signs `-rc.N` candidates and promotes the same signed digest on the final tag;
+- removal of the Cloudflare code and the deploy, backup and posture workflows.
+
+`/verify-epic` (2026-12-05) found four defects, now fixed: a hidden bootstrap prompt, the upgrade auto-revert window, a loose cosign identity, and the final release being rebuilt. It also found stale Cloudflare references, now removed. Evidence: [`td-009-install-stack.md`](evidence/td-009-install-stack.md), [`td-010-012-operator-cli.md`](evidence/td-010-012-operator-cli.md), [`td-013-td-014-release-pipeline.md`](evidence/td-013-td-014-release-pipeline.md). ADR 0018/0019 supersede TD-002 #1–2, TD-004 #1, TD-006 #2–3 and TD-003's "managed" databases.
+
+**Still open (external):**
+
+- a real Ubuntu server provision, including ufw and sshd, a real Let's Encrypt certificate, a Cloudflare zone, and a clean-machine stack run;
+- a fresh install's first administrator signing in;
+- the first signed release on GitHub;
+- the vendor staging install, `ci:staging-smoke` there, the failing-migration and rollback demonstration, and OneDrive/Turnstile/UAT setup;
+- a real bucket's object lock and a real SMTP relay;
+- deleting the live Cloudflare Worker, Pages project and Hyperdrive after vendor staging passes.
+
+**Follow-up story TD-015 (added 2026-12-05):** least privilege on installs, not started. Today the app container receives the backup, SMTP and registry secrets and connects as the database-owning `taxdesk` role. TD-015 splits the env file and adds a separate application role, and must pass before the first firm stores real data. The one-day recovery point stands until continuous WAL archiving is decided, which must happen before the first firm stores real data.
 
 **Epic 1:** identity, MFA, and authorization (TD-101–TD-111) are implemented and pass every local gate. They await staging configuration, a staging demonstration, and Sprint Review before the epic is marked done.
 
@@ -38,7 +59,7 @@ Update this file when an epic or sprint starts, becomes blocked, or completes.
 
 | Epic | Name | Status | Sprint(s) | Blocked by | Notes |
 | --- | --- | --- | --- | --- | --- |
-| 0 | Foundation and platform validation | in_progress | 1 | — | TD-008–TD-014 (self-hosted distribution, ADR 0018/0019, accepted 2026-12-05) added 2026-11-20; TD-008 implemented and verified locally (the dev-database compose run and staging demonstration remain), TD-009–TD-014 not started. TD-001–TD-006 implemented (OneDrive proof of concept passed; CI and staging delivery gates committed). Staging deployed, migrated, green on `ci:db-posture` (least-privilege non-owner role) and green on a 15/15 staging smoke check; that check caught the `/api/v1/app-info` environment defect, fixed in `7ba50d7`. The posture evidence secret is operator-attested and awaits confirmation by the first CI-driven deploy; the failing-check demonstration is still pending Sprint Review |
+| 0 | Foundation and platform validation | in_progress | 1 | — | TD-001–TD-006 implemented. TD-007 awaits a staging visual check. TD-008 verified (9/9). TD-009–TD-014 implemented and audited locally (2026-12-05); 30 of 40 criteria in TD-008–TD-014 are checked. TD-015 (least privilege on installs) not started. Awaits a real server, the first signed release, vendor staging (smoke, rollback demonstration, UAT), deleting the live Cloudflare resources, and Sprint Review. See the hosting note above |
 | 1 | Identity, MFA, and authorization | in_progress | 2–3 | — | TD-101–TD-111 implemented and verified locally (unit, route, role-matrix, web, and PostgreSQL integration suites; migrations `0002`–`0004`; ADRs 0001–0002; username sign-in; QR MFA setup; recovery runbook). Staging needs `MFA_ENCRYPTION_KEY`, Turnstile keys, and the new migrations, then a staging demonstration and Sprint Review acceptance |
 | 2 | Client management | in_progress | 4 | — | TD-201–TD-206 implemented and verified locally (shared contracts, migration `0005`, API with role/assignment rules, duplicate blocking and audited overrides, `If-Match` edits with a refresh-and-review UI, search/filter/cursor paging, archive/restore, masked activity; unit, route, role-matrix, web/axe, and PostgreSQL suites; ADR 0004). Staging needs `CLIENT_DATA_ENCRYPTION_KEY`, `CLIENT_IDENTIFIER_INDEX_KEY`, and migration `0005`, then a staging demonstration and Sprint Review acceptance. TD-207 (client groups, migration `0011`, ADR 0010 proposed) implemented and verified locally; awaits staging and Sprint Review. TD-208 (client types and AOP membership, migration `0015`, ADR 0014 proposed) implemented and verified locally; awaits staging and Sprint Review. TD-209 (onboarding details and closing a client, migration `0019`, ADR 0017 proposed) implemented and verified locally; awaits staging and Sprint Review |
 | 3 | Tax-case workflow | in_progress | 5–6 | — | TD-301–TD-310 implemented and verified locally (shared contracts and workflow validator, migration `0006` with triggers for immutable published versions, case snapshots, append-only status history and transition-only status changes, `services.manage` permission and `any_permission` route policy, service/template/case APIs with `If-Match`, row-locked transitions and checklist gates, preparer/reviewer separation, duplicate-case policy, work queues whose counts share the list query, archive; unit, route, role-matrix, web/axe, jsdom lifecycle, and PostgreSQL suites; ADR 0005). Staging needs migration `0006`, then a staging demonstration and Sprint Review acceptance. TD-311 (service categories and service-owned workflows, migration `0014`, ADR 0013 proposed) implemented and verified locally; awaits a staging reset, migration `0014`, and Sprint Review |

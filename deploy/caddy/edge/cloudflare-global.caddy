@@ -1,0 +1,8 @@
+# EDGE_MODE=cloudflare: only Cloudflare's edge is a trusted proxy. CF-Connecting-IP
+# becomes {client_ip} only when the TCP peer is in Cloudflare's published ranges;
+# from any other peer the header is ignored and the peer address is used.
+servers {
+	import /etc/caddy/cloudflare-ips.caddy trusted_proxies static
+	client_ip_headers CF-Connecting-IP
+	trusted_proxies_strict
+}

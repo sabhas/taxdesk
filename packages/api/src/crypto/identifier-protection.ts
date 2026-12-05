@@ -1,3 +1,4 @@
+import type { webcrypto } from 'node:crypto';
 import { formatCnic, formatNtn, maskIdentifier } from '@taxdesk/shared';
 import { createSecretCipher, type SecretCipher } from './cipher.js';
 import { base64UrlToBytes, bytesToHex } from './encoding.js';
@@ -69,8 +70,8 @@ export function createIdentifierProtector(keys: IdentifierProtectionKeys): Ident
       'The client identifier index key must differ from the encryption key.',
     );
   }
-  let hmacKey: Promise<CryptoKey> | null = null;
-  const importHmacKey = (): Promise<CryptoKey> => {
+  let hmacKey: Promise<webcrypto.CryptoKey> | null = null;
+  const importHmacKey = (): Promise<webcrypto.CryptoKey> => {
     hmacKey ??= crypto.subtle.importKey(
       'raw',
       rawIndexKey,

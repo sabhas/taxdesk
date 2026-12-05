@@ -25,7 +25,8 @@ Usage:
 
 Options:
   --database-url <url>  Override the DATABASE_URL environment variable.
-  --migrations <dir>    Override the migrations directory.
+  --migrations <dir>    Override the migrations directory (default: TAXDESK_MIGRATIONS_DIR,
+                        else the package's migrations folder).
   --check               Fail (exit 1) when status finds pending migrations.
 `;
 
@@ -58,7 +59,13 @@ class UsageError extends Error {}
 
 function parseArguments(argv: readonly string[], deps: CliDependencies): ParsedArguments {
   let command: string | undefined;
-  let migrationsDirectory = DEFAULT_MIGRATIONS_DIRECTORY;
+  // The container image ships the bundled runner apart from the SQL files and
+  // names their directory in TAXDESK_MIGRATIONS_DIR; --migrations still wins.
+  const configuredDirectory = deps.env['TAXDESK_MIGRATIONS_DIR']?.trim();
+  let migrationsDirectory =
+    configuredDirectory === undefined || configuredDirectory === ''
+      ? DEFAULT_MIGRATIONS_DIRECTORY
+      : configuredDirectory;
   let databaseUrl = deps.env['DATABASE_URL'];
   let check = false;
 

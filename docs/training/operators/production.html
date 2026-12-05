@@ -23,9 +23,185 @@
           <div class="callout danger">
             <strong>Production is not provisioned yet</strong>
             <p>
-              The production Hyperdrive ID in <code>packages/api/wrangler.toml</code> is still
-              <code>REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID</code>. No production deploy is automated:
-              production is deployed by hand, only after a recorded Go decision.
+              No firm install exists yet. Each firm's production is its own self-hosted install,
+              set up by an operator with <code>taxdesk install</code>, only after a recorded Go
+              decision. Nothing is deployed automatically.
+            </p>
+          </div>
+
+          <div class="callout">
+            <strong>Moving to self-hosted installs</strong>
+            <p>
+              ADR 0018 runs TaxDesk as one Docker Compose install per firm
+              (<a href="#install-stack">below</a>). Cloudflare hosting has been removed. The
+              runbooks are <code>docs/guides/new-firm-onboarding.md</code> and
+              <code>docs/guides/install-and-upgrade.md</code>.
+            </p>
+          </div>
+
+          <h2 id="install-stack">The install stack</h2>
+          <p>
+            Every install runs the same versioned image under one Compose project. The bundle
+            lives in <code>deploy/</code> and is unpacked to <code>/opt/taxdesk</code> on the
+            server. Its settings are in one file, <code>/opt/taxdesk/taxdesk.env</code>, owned by
+            root with mode 600; <code>deploy/taxdesk.env.example</code> lists every variable.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Service</th>
+                  <th>What it does</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>app</code></td>
+                  <td>
+                    The TaxDesk image (<code>TAXDESK_IMAGE</code>): API, web app and staff help on
+                    port 8787, as the non-root <code>node</code> user. It also holds the migration
+                    runner and the operator tools.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>postgres</code></td>
+                  <td>
+                    PostgreSQL 17 on an internal network only. No port is published; its data is
+                    in the <code>postgres-data</code> volume. Reach it with
+                    <code>docker compose exec postgres psql -U taxdesk</code> over SSH.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>caddy</code></td>
+                  <td>
+                    The TLS edge on ports 80 and 443. It sets one header,
+                    <code>X-TaxDesk-Client-IP</code>, to the caller's address and replaces any value
+                    a browser sent. The app trusts only that header for the sign-in throttle.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>backup</code></td>
+                  <td>
+                    Runs the daily encrypted backup to the firm's bucket and, every hour, the
+                    <code>doctor</code> checks with alerts. Its state (latest backup record, local
+                    copies, alert history) is in the <code>taxdesk-state</code> volume.
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p><code>EDGE_MODE</code> in the env file picks how browsers reach the server:</p>
+          <ul>
+            <li>
+              <strong><code>direct</code></strong> (default): Caddy gets a Let's Encrypt
+              certificate for <code>TAXDESK_DOMAIN</code>. Ports 80 and 443 are open to everyone.
+            </li>
+            <li>
+              <strong><code>cloudflare</code></strong>: the domain is proxied by Cloudflare with
+              SSL/TLS mode <em>Full (strict)</em>. Caddy still holds a Let's Encrypt certificate,
+              trusts <code>CF-Connecting-IP</code> only from Cloudflare's published ranges
+              (<code>deploy/caddy/cloudflare-ips.caddy</code>), and drops connections from any
+              other public address.
+            </li>
+          </ul>
+          <p>Run the stack by hand from <code>/opt/taxdesk</code>:</p>
+          <pre><code>cd /opt/taxdesk
+alias dc='docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml'
+dc pull
+dc up -d postgres
+dc run --rm app node /app/database/migrate.js up       # forward-only migrations
+dc run --rm app node /app/database/migrate.js status
+dc up -d
+curl -fsS https://&lt;TAXDESK_DOMAIN&gt;/health
+dc run --rm app node /app/platform/taxdesk.js version  # release in the image</code></pre>
+          <p>
+            The first administrator is created with
+            <code>dc run --rm app node /app/api/cli/bootstrap.js</code>, and lockouts are fixed
+            with <code>/app/api/cli/recover.js</code>. Run <code>dc logs app</code> to read the
+            structured request log. Never paste the env file anywhere: it holds every key.
+          </p>
+
+          <h2 id="taxdesk-cli">The taxdesk command</h2>
+          <p>
+            Operators run installs with <code>taxdesk</code> on the server (bundle in
+            <code>/opt/taxdesk</code>). The full steps are in
+            <code>docs/guides/install-and-upgrade.md</code>; what each command needs before you
+            start is in <code>docs/guides/new-firm-onboarding.md</code>.
+          </p>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Command</th>
+                  <th>What it does</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><code>sudo ./infra/provision.sh --edge-mode direct --ssh-key "…"</code></td>
+                  <td>
+                    Prepares Ubuntu 24.04: deploy user, SSH by key only, automatic security
+                    updates, firewall for the edge mode, Docker, cosign, the bundle. Running it
+                    again changes nothing ("0 changed"); <code>--check</code> only reports.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>sudo taxdesk install</code></td>
+                  <td>
+                    Asks for the domain, edge mode, backup bucket, pull token, OneDrive and
+                    Turnstile keys and the alert channel (secrets are not shown as you type),
+                    generates every encryption key, writes the root-only env file, starts the stack,
+                    runs the migrations and <code>auth:bootstrap</code>, takes the first backup and
+                    prints the first administrator invitation.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>sudo taxdesk doctor</code></td>
+                  <td>
+                    Version, configuration, migration status, disk space, certificate expiry, last
+                    backup and running services. Any <code>FAIL</code> line makes it exit 1.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>sudo taxdesk upgrade 1.5.0</code></td>
+                  <td>
+                    Refuses an image whose cosign signature does not verify; stops the app and takes
+                    an encrypted pre-upgrade backup (stops if that fails); runs the migrations in a
+                    one-off container; starts the new release and waits for <code>/health</code>. If
+                    it fails or is interrupted before any migration, it returns to the previous image by
+                    itself.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>sudo taxdesk rollback</code></td>
+                  <td>
+                    After you type the domain: restores the pre-upgrade backup and the previous
+                    image, and checks the result with <code>restore-verify</code>. Changes made
+                    since the upgrade started are lost.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>sudo taxdesk backup</code>, <code>restore</code>, <code>backups</code></td>
+                  <td>See <a href="backup-recovery.html#ops-commands">Backup and restore commands</a>.</td>
+                </tr>
+                <tr>
+                  <td><code>sudo taxdesk alert-test</code></td>
+                  <td>Sends a test alert by email or webhook.</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p>
+            Alerts come from the install itself: one when a failed or stale backup, low disk
+            space, an expiring certificate, a migration mismatch or a bad setting is found (checked
+            hourly), a reminder each day while it lasts, and one when it clears.
+          </p>
+          <div class="callout warn">
+            <strong>Test-only flag</strong>
+            <p>
+              <code>--unsigned-test-image</code> skips the signature check for a locally built image
+              and works only with <code>TAXDESK_ALLOW_UNSIGNED_TEST_IMAGES=1</code>. Never set it on
+              a firm's server or on vendor staging.
             </p>
           </div>
 
@@ -50,23 +226,23 @@
                   <td>All</td>
                 </tr>
                 <tr>
-                  <td>Managed backups and point-in-time recovery are on</td>
-                  <td>Current <code>PLATFORM_POSTURE_EVIDENCE_JSON</code>, <code>ci:backup-check</code> green</td>
-                  <td>TD-006, TD-707</td>
+                  <td>The one-day recovery point is accepted, or WAL archiving is approved (ADR 0018)</td>
+                  <td>Product Owner decision in the readiness review; provider server snapshots on</td>
+                  <td>TD-012</td>
                 </tr>
                 <tr>
                   <td>Independent encrypted export works</td>
-                  <td><code>backup-export.yml</code> green 3 days running, <code>ci:backup-verify</code> green</td>
-                  <td>TD-707</td>
+                  <td>The install's daily backup green 3 days running (<code>taxdesk doctor</code>), <code>taxdesk check-target</code> passes</td>
+                  <td>TD-707, TD-012</td>
                 </tr>
                 <tr>
                   <td>Alerts work</td>
-                  <td>A deliberate failure opened an issue</td>
-                  <td>TD-707</td>
+                  <td><code>taxdesk alert-test</code> and a deliberate failure reached the install's alert channel</td>
+                  <td>TD-012</td>
                 </tr>
                 <tr>
-                  <td>Restore rehearsal within 4 hours, in an isolated environment</td>
-                  <td>Evidence form plus <code>restore-evidence.json</code></td>
+                  <td>Restore rehearsal within 4 hours, from the bucket onto a disposable install</td>
+                  <td>Evidence form plus the <code>restore-verify</code> output</td>
                   <td>TD-708</td>
                 </tr>
                 <tr>
@@ -95,40 +271,20 @@
 
           <h2 id="provision">Provisioning production</h2>
           <p>
-            Follow the same steps as <a href="staging.html#first-time">staging</a>, with these
-            differences:
+            Follow the same steps as <a href="staging.html#first-time">vendor staging</a>, with
+            these differences:
           </p>
           <ol class="steps">
             <li>
-              <strong>Separate everything.</strong> New database, new least-privilege role, new
-              Hyperdrive config (<code>taxdesk-production</code>), new keys, new Turnstile widget,
-              new Microsoft app registration with the production redirect URI, and a firm-owned
-              Microsoft account for OneDrive.
+              <strong>Separate everything.</strong> The firm's own server, hostname, keys,
+              Turnstile widget, Microsoft app registration with the firm's redirect URI, image pull
+              token, backup bucket, and a firm-owned Microsoft account for OneDrive.
             </li>
             <li>
-              <strong>Update <code>wrangler.toml</code>.</strong> Replace the production Hyperdrive
-              placeholder and set <code>[env.production.vars]</code>:
-              <code>RELEASE_VERSION</code>, <code>APP_PUBLIC_URL</code>,
-              <code>TURNSTILE_SITE_KEY</code>, <code>ONEDRIVE_CLIENT_ID</code>. Merge this
-              through a normal pull request so CI checks it.
-            </li>
-            <li>
-              <strong>Secrets.</strong> Run <code>wrangler secret put … --env production</code> for
-              each Worker secret. Store copies in the offline key store before going further.
-            </li>
-            <li>
-              <strong>Migrate and check posture.</strong>
-              <pre><code>DATABASE_URL="&lt;production url, sslmode=require&gt;" pnpm db:migrate
-DATABASE_URL="…" pnpm db:migrate:status --check
-DATABASE_URL="…" pnpm ci:db-posture</code></pre>
-            </li>
-            <li>
-              <strong>Deploy the exact commit that passed staging.</strong>
-              <pre><code>git checkout &lt;approved-sha&gt;
-pnpm install --frozen-lockfile
-pnpm exec wrangler pages project create taxdesk-web-production --production-branch main   # first time only
-pnpm deploy:api:production
-pnpm deploy:web:production</code></pre>
+              <strong>Install the final release that passed vendor staging.</strong> Follow the new
+              firm onboarding runbook and run <code>taxdesk install</code> with that version. It
+              generates the keys and writes the root-only env file; store copies of the keys in
+              the offline key store before going further.
             </li>
             <li>
               <strong>Verify.</strong> Check <code>/health</code> (it should report
@@ -136,9 +292,9 @@ pnpm deploy:web:production</code></pre>
               <code>/api/v1/app-info</code> on the production host.
             </li>
             <li>
-              <strong>Bootstrap and secure.</strong> Run <code>pnpm auth:bootstrap</code>
-              interactively. The administrator enrols MFA and stores the recovery codes in the
-              firm's vault. Invite a <strong>second administrator</strong> straight away, so a
+              <strong>Secure the first administrator.</strong> <code>taxdesk install</code> created
+              them and printed the invitation (address and username, no password). They sign in,
+              enrol MFA and store the recovery codes in the firm's vault. Invite a <strong>second administrator</strong> straight away, so a
               single lost phone never needs the offline recovery tool.
             </li>
             <li>
@@ -147,9 +303,8 @@ pnpm deploy:web:production</code></pre>
               workflows.
             </li>
             <li>
-              <strong>Production backups.</strong> Add a <code>production</code> GitHub environment
-              with the backup secrets (same names as staging) and confirm the first export and
-              posture runs are green.
+              <strong>Production backups.</strong> Confirm the install's first daily backup reached
+              the firm's bucket and <code>taxdesk doctor</code> is green.
             </li>
             <li>
               <strong>Import</strong> with the same templates and steps you rehearsed (Epic 8
@@ -170,9 +325,9 @@ pnpm deploy:web:production</code></pre>
                 <tr>
                   <td>The new release misbehaves but the data is fine</td>
                   <td>
-                    Check out the last good SHA and run the two production deploy commands again.
-                    Migrations are forward-only, so only roll back code that is compatible with
-                    the current schema.
+                    Run <code>taxdesk rollback</code>: it restores the pre-upgrade backup and the
+                    previous image after you confirm. Migrations are forward-only, so a fix after
+                    that is a new release.
                   </td>
                 </tr>
                 <tr>
@@ -199,12 +354,12 @@ pnpm deploy:web:production</code></pre>
 
           <h2 id="day-two">Ongoing operations</h2>
           <ul>
-            <li><strong>Daily:</strong> check the backup export and platform posture workflows. Act on any issue they open.</li>
+            <li><strong>Daily:</strong> act on any alert from the install (failed or stale backup, low disk, certificate expiry); <code>taxdesk doctor</code> shows the same checks.</li>
             <li>
               <strong>On the 1st of each month:</strong> open
               <span class="path">Firm settings</span> → Monthly sales tax returns and confirm a
               successful run for last month. If the card warns that no run succeeded in 48 hours,
-              look at the Worker's cron trigger and logs (<code>sales_tax_job.*</code> events carry
+              look at the app logs (<code>sales_tax_job.*</code> events carry
               IDs and counts only), fix the cause, then press <span class="ui">Run now</span>. Runs
               never open a second case for a month, so retrying is safe.
             </li>

@@ -52,7 +52,6 @@ async function world(): Promise<{
   await seedFirm(harness);
   const app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   const cookies = {} as Record<RoleKey, string>;
   for (const role of ROLES) {

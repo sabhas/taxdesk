@@ -51,7 +51,6 @@ async function world(): Promise<World> {
   await seedFirm(harness);
   const app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   const cookies = {} as Record<RoleKey, string>;
   const users = {} as Record<RoleKey, UserRecord>;
@@ -73,7 +72,7 @@ async function world(): Promise<World> {
       'X-Request-Id': `imp-${String(++counter)}`,
       Cookie: cookies[options.as],
     };
-    let body: BodyInit | undefined;
+    let body: RequestInit['body'];
     if (options.body !== undefined || options.rawBody !== undefined) {
       headers['Content-Type'] = 'application/json';
       body = options.rawBody ?? JSON.stringify(options.body);

@@ -49,7 +49,7 @@ describe('help site from docs/training', () => {
 
     expect(troubleshooting).toContain('id="staff"');
     expect(troubleshooting).not.toContain('id="operator"');
-    expect(troubleshooting).not.toContain('wrangler');
+    expect(troubleshooting).not.toContain('taxdesk doctor');
     expect(files.get('staff/data-import.html')).not.toContain('id="practice"');
     for (const content of files.values()) {
       expect(content).not.toContain('help:exclude');

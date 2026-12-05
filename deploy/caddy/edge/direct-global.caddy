@@ -1,0 +1,3 @@
+# EDGE_MODE=direct: browsers connect to this server. No proxy is trusted, so
+# {client_ip} is the TCP peer address and every forwarded-address header a client
+# sends is ignored.

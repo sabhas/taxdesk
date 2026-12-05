@@ -137,94 +137,241 @@ describe('evaluateWorkflowPolicy', () => {
   });
 });
 
+function workflow(lines: readonly string[]): string {
+  return [...lines, ''].join('\n');
+}
+
+/** A tag-triggered release that satisfies every release rule. */
+const RELEASE = workflow([
+  'name: Release',
+  'on:',
+  '  push:',
+  '    tags:',
+  "      - 'v*'",
+  'permissions:',
+  '  contents: read',
+  'jobs:',
+  '  tag:',
+  '    runs-on: ubuntu-latest',
+  '    steps:',
+  `      - uses: actions/checkout@${'a'.repeat(40)} # v4`,
+  '      - run: pnpm ci:release-tag',
+  '  gate:',
+  '    needs: tag',
+  '    uses: ./.github/workflows/ci.yml',
+  '  publish:',
+  '    needs: [tag, gate]',
+  '    runs-on: ubuntu-latest',
+  '    permissions:',
+  '      contents: write',
+  '      packages: write',
+  '      id-token: write',
+  '    steps:',
+  '      - run: |',
+  '          docker build -t ghcr.io/vendor/taxdesk:1.0.0 .',
+  '          docker push ghcr.io/vendor/taxdesk:1.0.0',
+  '          docker buildx imagetools create --tag ghcr.io/vendor/taxdesk:1.0.0 ghcr.io/vendor/taxdesk@sha256:abc',
+  '          cosign sign --yes ghcr.io/vendor/taxdesk@sha256:abc',
+  '          cosign verify ghcr.io/vendor/taxdesk@sha256:abc',
+  '          gh release create v1.0.0 bundle.tar.gz',
+  '        env:',
+  '          GH_TOKEN: ${{ github.token }}',
+]);
+
+describe('server access rules (TD-013)', () => {
+  const tagWorkflow = (step: string): string =>
+    workflow([
+      'name: Bad',
+      'on:',
+      '  push:',
+      '    branches: [main]',
+      'permissions:',
+      '  contents: read',
+      'jobs:',
+      '  bad:',
+      '    runs-on: ubuntu-latest',
+      '    steps:',
+      step,
+    ]);
+
+  it.each([
+    ['ssh', '      - run: ssh deploy@firm.example.test taxdesk upgrade 1.0.0'],
+    ['scp', '      - run: scp bundle.tar.gz deploy@firm.example.test:/opt/taxdesk'],
+    ['rsync', '      - run: rsync -a deploy/ firm.example.test:/opt/taxdesk/'],
+    ['sshpass', '      - run: sshpass -p x ssh firm'],
+    ['ssh-keyscan', '      - run: ssh-keyscan firm.example.test >> ~/.ssh/known_hosts'],
+    ['docker -H', '      - run: docker -H ssh://firm.example.test compose up -d'],
+    ['DOCKER_HOST', '      - run: DOCKER_HOST=tcp://firm:2376 docker ps'],
+    ['docker context', '      - run: docker context use firm'],
+    ['kubectl', '      - run: kubectl apply -f deploy.yaml'],
+    ['wrangler', '      - run: pnpm exec wrangler deploy'],
+  ])('rejects a step that runs %s', (_label, step) => {
+    expect(ruleIds('bad.yml', tagWorkflow(step))).toContain('SERVER_ACCESS_FORBIDDEN');
+  });
+
+  it('ignores a forbidden tool named only in a comment', () => {
+    expect(
+      ruleIds('ok.yml', tagWorkflow('      # never ssh to an install\n      - run: pnpm test')),
+    ).toEqual([]);
+  });
+
+  it.each([
+    'webfactory/ssh-agent@v0.9.0',
+    'appleboy/ssh-action@v1.0.0',
+    'appleboy/scp-action@v0.1.7',
+    'cloudflare/wrangler-action@v3',
+    'burnett01/rsync-deployments@v7',
+  ])('rejects the %s action', (action) => {
+    expect(ruleIds('bad.yml', tagWorkflow(`      - uses: ${action}`))).toContain(
+      'SERVER_ACTION_FORBIDDEN',
+    );
+  });
+
+  it.each([
+    'FIRM_SSH_KEY',
+    'STAGING_HOST',
+    'SERVER_PASSWORD',
+    'DEPLOY_TOKEN',
+    'STAGING_DATABASE_URL',
+    'CLOUDFLARE_API_TOKEN',
+  ])('rejects the server credential secret %s', (name) => {
+    const content = tagWorkflow(`      - run: echo "\${{ secrets.${name} }}"`).replace(
+      '    runs-on: ubuntu-latest',
+      '    environment: staging\n    runs-on: ubuntu-latest',
+    );
+    expect(ruleIds('bad.yml', content)).toContain('SERVER_SECRET_FORBIDDEN');
+  });
+
+  it('allows publishing permissions only in release.yml, never at the top level', () => {
+    expect(evaluateWorkflowPolicy('release.yml', RELEASE)).toEqual([]);
+    expect(ruleIds('other.yml', RELEASE)).toContain('WRITE_PERMISSION');
+    const topLevel = RELEASE.replace(
+      'permissions:\n  contents: read\n',
+      'permissions:\n  contents: read\n  packages: write\n',
+    );
+    expect(ruleIds('release.yml', topLevel)).toContain('TOP_LEVEL_WRITE_PERMISSION');
+    const issues = RELEASE.replace(
+      '      id-token: write\n',
+      '      id-token: write\n      issues: write\n',
+    );
+    expect(ruleIds('release.yml', issues)).toContain('WRITE_PERMISSION');
+  });
+});
+
+describe('release workflow rules (TD-013)', () => {
+  it.each([
+    ['branch trigger', "      - 'v*'\n", "      - 'v*'\n    branches: [main]\n", 'RELEASE_TRIGGER'],
+    ['manual trigger', "      - 'v*'\n", "      - 'v*'\n  workflow_dispatch:\n", 'RELEASE_TRIGGER'],
+    ['tag validation', '      - run: pnpm ci:release-tag\n', '', 'RELEASE_TAG_VALIDATION_MISSING'],
+    [
+      'CI gate',
+      '    uses: ./.github/workflows/ci.yml\n',
+      '    runs-on: ubuntu-latest\n',
+      'RELEASE_GATE_MISSING',
+    ],
+    [
+      'image push',
+      '          docker push ghcr.io/vendor/taxdesk:1.0.0\n',
+      '',
+      'RELEASE_REGISTRY_MISSING',
+    ],
+    [
+      'signing',
+      '          cosign sign --yes ghcr.io/vendor/taxdesk@sha256:abc\n',
+      '',
+      'RELEASE_SIGNING_MISSING',
+    ],
+    [
+      'GitHub Release',
+      '          gh release create v1.0.0 bundle.tar.gz\n',
+      '',
+      'RELEASE_PUBLISH_MISSING',
+    ],
+    [
+      'candidate promotion',
+      '          docker buildx imagetools create --tag ghcr.io/vendor/taxdesk:1.0.0 ghcr.io/vendor/taxdesk@sha256:abc\n',
+      '',
+      'RELEASE_PROMOTION_MISSING',
+    ],
+  ])('rejects a release workflow without its %s', (_label, from, to, ruleId) => {
+    expect(RELEASE).toContain(from);
+    expect(ruleIds('release.yml', RELEASE.replace(from, to))).toContain(ruleId);
+  });
+
+  it('rejects a signing key, a stored secret, and an action not pinned to a SHA', () => {
+    const keyed = RELEASE.replace('cosign sign --yes', 'cosign sign --yes --key cosign.key');
+    expect(ruleIds('release.yml', keyed)).toContain('RELEASE_SIGNING_KEY_FORBIDDEN');
+    const secret = RELEASE.replace('${{ github.token }}', '${{ secrets.RELEASE_TOKEN }}');
+    expect(ruleIds('release.yml', secret)).toContain('RELEASE_SECRET_FORBIDDEN');
+    const tagged = RELEASE.replace(`actions/checkout@${'a'.repeat(40)}`, 'actions/checkout@v4');
+    expect(ruleIds('release.yml', tagged)).toContain('RELEASE_ACTION_NOT_SHA_PINNED');
+  });
+});
+
 describe('committed workflows', () => {
-  it('satisfy the CI and deployment security policy', async () => {
+  it('satisfy the CI and release security policy', async () => {
     const result = await evaluateRepositoryWorkflows(REPOSITORY_ROOT);
     expect(result.violations).toEqual([]);
     expect(result.ok).toBe(true);
-    expect(result.workflows).toEqual(
-      expect.arrayContaining([
-        'ci.yml',
-        'deploy-staging.yml',
-        'platform-posture.yml',
-        'backup-export.yml',
-      ]),
-    );
+    expect(result.workflows).toEqual(['ci.yml', 'release.yml']);
   });
 
   it('run every required CI gate with no environment or secrets', async () => {
     const content = await readFile(join(WORKFLOW_DIRECTORY, 'ci.yml'), 'utf8');
-    expect(content).toContain('pnpm install --frozen-lockfile');
-    expect(content).toContain('pnpm typecheck');
-    expect(content).toContain('pnpm lint');
-    expect(content).toContain('pnpm test');
-    expect(content).toContain('pnpm db:migrate:verify');
-    expect(content).toContain('pnpm ci:secrets');
-    expect(content).toContain('pnpm ci:config-posture');
-    expect(content).toContain('pnpm build');
+    for (const command of [
+      'pnpm install --frozen-lockfile',
+      'pnpm typecheck',
+      'pnpm lint',
+      'pnpm test',
+      'pnpm db:migrate:verify',
+      'pnpm ci:secrets',
+      'pnpm ci:workflows',
+      'pnpm ci:config-posture',
+      'pnpm build',
+    ]) {
+      expect(content).toContain(command);
+    }
     expect(content).not.toContain('secrets.');
     expect(content).not.toContain('environment:');
+    expect(content).toContain('workflow_call:');
   });
 
-  it('deploy staging only from a successful main-branch push', async () => {
-    const content = await readFile(join(WORKFLOW_DIRECTORY, 'deploy-staging.yml'), 'utf8');
-    expect(content).toContain("github.event.workflow_run.conclusion == 'success'");
-    expect(content).toContain("github.event.workflow_run.event == 'push'");
-    expect(content).toContain("github.event.workflow_run.head_branch == 'main'");
-    expect(content).toContain('environment:');
-    expect(content).toContain('name: staging');
-    expect(content).toContain('secrets.STAGING_DATABASE_URL');
-    expect(content).not.toContain('secrets.PRODUCTION');
-    expect(content).toContain('pnpm ci:config-posture');
-    expect(content).toContain('pnpm deploy:api:staging');
-    expect(content).toContain('pnpm deploy:web:staging');
+  it('publish a release only from a validated tag after the CI gate', async () => {
+    const content = await readFile(join(WORKFLOW_DIRECTORY, 'release.yml'), 'utf8');
+    expect(content).toContain('pnpm ci:release-tag');
+    expect(content).toContain('uses: ./.github/workflows/ci.yml');
+    expect(content).toContain('needs: [tag, gate]');
+    expect(content).toContain('cosign sign --yes');
+    expect(content).toContain('git tag --points-at HEAD');
+    expect(content).toContain('docker buildx imagetools create');
+    expect(content).toContain('release.yml@refs/tags/${CANDIDATE_TAG}');
+    expect(content).toContain('taxdesk-${VERSION}-bundle.tar.gz');
+    expect(content).not.toContain('secrets.');
   });
 
-  it('alert an operator when the scheduled backup check fails', async () => {
-    const content = await readFile(join(WORKFLOW_DIRECTORY, 'platform-posture.yml'), 'utf8');
-    expect(content).toContain('schedule:');
-    expect(content).toContain('pnpm ci:backup-check');
-    expect(content).toContain('if: failure()');
-    expect(content).toContain('gh issue create');
-    expect(content).toContain('pnpm ci:backup-verify');
-  });
-
-  it('export, encrypt, upload, and verify an independent backup daily with an alert (TD-707)', async () => {
-    const content = await readFile(join(WORKFLOW_DIRECTORY, 'backup-export.yml'), 'utf8');
-    expect(content).toContain('schedule:');
-    expect(content).toContain('name: staging');
-    expect(content).toContain('pnpm ops:backup-export');
-    expect(content).toContain('secrets.BACKUP_ENCRYPTION_KEY');
-    expect(content).toContain('wrangler r2 object put');
-    expect(content).toContain('pnpm ci:backup-verify');
-    expect(content).toContain('if: failure()');
-    expect(content).toContain('gh issue create');
-    expect(content).not.toContain('secrets.PRODUCTION');
-  });
-
-  it('reject a backup workflow without a schedule, environment, export, or alert', () => {
-    const content = [
-      'name: Backup',
+  it('reject the retired Cloudflare deployment and backup workflows', () => {
+    const retired = workflow([
+      'name: Deploy staging',
       'on:',
-      '  workflow_dispatch:',
+      '  push:',
+      '    branches: [main]',
       'permissions:',
       '  contents: read',
-      '  issues: write',
       'jobs:',
-      '  export:',
+      '  deploy:',
+      '    environment:',
+      '      name: staging',
       '    runs-on: ubuntu-latest',
       '    steps:',
-      '      - run: echo nothing',
-      '',
-    ].join('\n');
-    expect(ruleIds('backup-export.yml', content)).toEqual(
-      expect.arrayContaining([
-        'WRITE_PERMISSION',
-        'BACKUP_SCHEDULE_MISSING',
-        'BACKUP_ENVIRONMENT_MISSING',
-        'BACKUP_EXPORT_MISSING',
-        'ALERT_STEP_MISSING',
-      ]),
+      '      - run: pnpm db:migrate',
+      '        env:',
+      '          DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}',
+      '      - run: pnpm exec wrangler deploy --env staging',
+      '        env:',
+      '          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}',
+    ]);
+    expect(ruleIds('deploy-staging.yml', retired)).toEqual(
+      expect.arrayContaining(['SERVER_SECRET_FORBIDDEN', 'SERVER_ACCESS_FORBIDDEN']),
     );
   });
 });

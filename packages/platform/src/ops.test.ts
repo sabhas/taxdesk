@@ -10,7 +10,7 @@ import {
   sha256Hex,
   type BackupManifest,
 } from './backup.js';
-import { runOpsCli, type OpsDependencies } from './ops-cli.js';
+import { migrationManifestPath, runOpsCli, type OpsDependencies } from './ops-cli.js';
 import { evaluateRestore, type RecoverySnapshot } from './recovery.js';
 import { generateSampleImport } from './sample-import.js';
 
@@ -430,5 +430,19 @@ describe('sample import generator', () => {
     }
     expect([...counts.keys()].sort()).toEqual(['aop', 'company', 'individual']);
     expect(counts.get('individual')).toBeGreaterThan(counts.get('aop') ?? 0);
+  });
+});
+
+describe('migration manifest location', () => {
+  it('uses TAXDESK_MIGRATIONS_DIR in the image and the package folder in a checkout', () => {
+    expect(
+      migrationManifestPath({
+        env: { TAXDESK_MIGRATIONS_DIR: '/app/database/migrations' },
+        repositoryRoot: '/repo',
+      }),
+    ).toBe('/app/database/migrations/manifest.json');
+    expect(migrationManifestPath({ env: {}, repositoryRoot: '/repo' })).toBe(
+      '/repo/packages/database/migrations/manifest.json',
+    );
   });
 });

@@ -51,7 +51,6 @@ async function world(options: TestHarnessOptions = {}): Promise<World> {
   await seedFirm(harness);
   const app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   const users = {} as Record<Actor, UserRecord>;
   const people: [Actor, RoleKey][] = [

@@ -48,8 +48,39 @@ function problemDetailsBody(overrides: Record<string, unknown> = {}): unknown {
   };
 }
 
+const WEB_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+};
+
+/** The Node server's web routes: the app shell, its fallback, and gated help. */
+function webResponse(url: URL): Response | undefined {
+  if (url.pathname === '/help/') {
+    return new Response(null, {
+      status: 303,
+      headers: { Location: '/?returnTo=%2Fhelp%2F', 'Cache-Control': 'private, no-store' },
+    });
+  }
+  if (!url.pathname.startsWith('/api/') && url.pathname !== '/health') {
+    return new Response('<!doctype html><div id="root"></div>', {
+      status: 200,
+      headers: WEB_HEADERS,
+    });
+  }
+  return undefined;
+}
+
+/** Serves the web routes, then hands API paths to `handler`. */
+function withWeb(handler: (url: URL) => Response): typeof fetch {
+  return mockFetch((url) => webResponse(url) ?? handler(url));
+}
+
 function healthyFetch(): typeof fetch {
-  return mockFetch((url) => {
+  return withWeb((url) => {
     if (url.pathname === '/health') {
       return json(healthBody(), 200, {
         'Cache-Control': 'no-store',
@@ -154,7 +185,7 @@ describe('runStagingSmoke', () => {
   });
 
   it('names the app-info mismatch instead of reporting a generic invalid payload', async () => {
-    const fetchImpl = mockFetch((url) => {
+    const fetchImpl = withWeb((url) => {
       if (url.pathname === '/health') {
         return json(healthBody(), 200, {
           'Cache-Control': 'no-store',
@@ -202,5 +233,86 @@ describe('runStagingSmoke', () => {
     expect(result.ok).toBe(false);
     expect(result.failed).toContain('SMOKE_REQUEST_FAILED');
     expect(JSON.stringify(result)).not.toContain('connection refused');
+  });
+
+  it('passes a healthy production install when production is expected', async () => {
+    const fetchImpl = withWeb((url) => {
+      if (url.pathname === '/health') {
+        return json(healthBody({ environment: 'production' }), 200, {
+          'Cache-Control': 'no-store',
+          'X-Request-Id': REQUEST_ID,
+        });
+      }
+      if (url.pathname === '/api/v1/app-info') {
+        return json(appInfoBody({ environment: 'production' }));
+      }
+      return json(problemDetailsBody(), 404, {
+        'Content-Type': 'application/problem+json',
+        'X-Request-Id': REQUEST_ID,
+      });
+    });
+    const result = await runStagingSmoke({
+      baseUrl: 'https://firm.example.test',
+      fetchImpl,
+      requestId: REQUEST_ID,
+      expectedEnvironment: 'production',
+    });
+    expect(result.failed).toEqual([]);
+    expect(result.checks.map((entry) => entry.id)).toContain('WEB_HSTS');
+  });
+
+  it('fails when the origin serves the API but not the web app', async () => {
+    const api = healthyFetch();
+    const fetchImpl: typeof fetch = (input, init) => {
+      const url = new URL(
+        typeof input === 'string' ? input : input instanceof URL ? input : input.url,
+      );
+      if (url.pathname.startsWith('/api/') || url.pathname === '/health') {
+        return api(input, init);
+      }
+      return Promise.resolve(new Response('Not Found', { status: 404 }));
+    };
+    const result = await runStagingSmoke({
+      baseUrl: 'http://localhost:8787',
+      fetchImpl,
+      requestId: REQUEST_ID,
+    });
+    expect(result.failed).toEqual(
+      expect.arrayContaining(['WEB_SHELL', 'WEB_ROUTE_FALLBACK', 'WEB_SECURITY_HEADERS']),
+    );
+  });
+
+  it('fails when the web app is missing a security header', async () => {
+    const api = healthyFetch();
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const response = await api(input, init);
+      const headers = new Headers(response.headers);
+      headers.delete('X-Frame-Options');
+      return new Response(await response.text(), { status: response.status, headers });
+    };
+    const result = await runStagingSmoke({
+      baseUrl: 'http://localhost:8787',
+      fetchImpl,
+      requestId: REQUEST_ID,
+    });
+    expect(result.failed).toEqual(['WEB_SECURITY_HEADERS']);
+    expect(result.checks.find((entry) => entry.id === 'WEB_SECURITY_HEADERS')?.detail).toContain(
+      'x-frame-options',
+    );
+  });
+
+  it('fails when the staff help is served to a signed-out visitor', async () => {
+    const fetchImpl = mockFetch((url) => {
+      if (url.pathname === '/help/') {
+        return new Response('<h1>Guide</h1>', { status: 200, headers: WEB_HEADERS });
+      }
+      return webResponse(url) ?? json({});
+    });
+    const result = await runStagingSmoke({
+      baseUrl: 'http://localhost:8787',
+      fetchImpl,
+      requestId: REQUEST_ID,
+    });
+    expect(result.failed).toContain('HELP_REQUIRES_SESSION');
   });
 });

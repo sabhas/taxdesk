@@ -1,33 +1,35 @@
 ---
-title: Continuous integration and staging delivery
+title: Continuous integration and release pipeline
 status: accepted
-version: 1.0
+version: 2.0
 owners: [engineering, operations]
-last_reviewed: 2026-11-04
+last_reviewed: 2026-12-05
 related:
   - environments.md
   - migrations.md
+  - ../guides/release.md
+  - ../adr/0018-self-hosted-distributable-deployment.md
   - ../product/prd/epic-00-foundation-and-platform.md
   - ../product/definition-of-done.md
 ---
 
-# Continuous integration and staging delivery
+# Continuous integration and release pipeline
 
-TD-006 adds the delivery pipeline: every change runs the full quality gate, a
-successful `main` build deploys the isolated staging stack, and recovery posture
-is checked on every deploy and on a daily schedule. The pipeline is defined in
-four GitHub Actions workflows:
+CI checks every change and publishes signed releases. It does nothing else: no
+workflow deploys, holds a server credential or connects to an install
+([ADR 0018](../adr/0018-self-hosted-distributable-deployment.md)). Each firm's
+install is upgraded by an operator on its own server with `taxdesk upgrade`
+([release runbook](../guides/release.md)). Two GitHub Actions workflows exist:
 
 | Workflow | Trigger | Purpose |
 | --- | --- | --- |
-| `.github/workflows/ci.yml` | Pull request, push to `main`, manual | Install, type check, lint, format, tests, migration checksums, clean-database migrations, secret scans, build |
-| `.github/workflows/deploy-staging.yml` | Successful `CI` run for a `main` push, manual SHA dispatch | Apply staging migrations, verify database/recovery posture, deploy the Worker and Pages app, smoke-test the Pages host |
-| `.github/workflows/platform-posture.yml` | Daily schedule, manual | Re-validate recovery, independent export, and alerting evidence and verify the latest export manifest in R2 (`pnpm ci:backup-verify`); open or update an operator issue on failure |
-| `.github/workflows/backup-export.yml` | Daily schedule, manual | TD-707: encrypted `pg_dump` export of staging to Cloudflare R2 with a manifest, verified after upload; open or update an operator issue on failure |
+| `.github/workflows/ci.yml` | Pull request, push to `main`, manual, called by `release.yml` | Install, type check, lint, format, tests, migration checksums, clean-database migrations, secret scans, workflow and install-config policy, build |
+| `.github/workflows/release.yml` | Push of a `v*` tag | TD-013: validate the tag, pass the CI gate; for a candidate build, push and sign the image (cosign keyless); for a final release promote the candidate's signed digest and sign it again; publish a GitHub Release with the install bundle and changelog |
 
-Pull-request runs never read repository or environment secrets. The CI workflow
-declares `permissions: contents: read`, and the workflow policy gate rejects a
-`pull_request` workflow that enters an environment or references `secrets.*`.
+The Cloudflare-era `deploy-staging.yml`, `backup-export.yml` and
+`platform-posture.yml` were removed in TD-014. Their checks now run on each
+install: `taxdesk doctor` and the install's own alerts cover migration status,
+backups and health ([backup-and-restore.md](../guides/backup-and-restore.md)).
 
 ## Required checks
 
@@ -38,11 +40,8 @@ bypass:
 - `Clean database migrations`
 - `Secret history scan`
 
-The staging deployment is a separate workflow. It runs only after a successful
-push run on `main` (`workflow_run.conclusion == 'success'`,
-`workflow_run.event == 'push'`, `workflow_run.head_branch == 'main'`) or after a
-manual dispatch of a full 40-character commit SHA. It never runs for a pull
-request.
+Protect release tags too: in the repository's tag rules, allow only maintainers
+to create `v*` tags, and block their deletion and update.
 
 ## Jobs and gates
 
@@ -57,17 +56,17 @@ request.
 | Tests | `pnpm test` | Unit and component tests in every package |
 | Migration history | `pnpm db:migrate:verify` | Checksums match the committed manifest |
 | Secrets | `pnpm ci:secrets` | Scans tracked files for secrets and forbidden credential files |
-| Workflow policy | `pnpm ci:workflows` | Enforces the CI and deployment rules in this document |
-| Staging config | `pnpm ci:config-posture` | Confirms the staging Hyperdrive ID/binding has no local connection string, the Pages preview binds to the staging Worker, and the database client requires TLS |
-| Gate proof | `pnpm ci:selftest` | Fails if a secret, unsafe workflow, or failing recovery evidence is *not* rejected |
-| Build | `pnpm build` | Every package builds for its deployment target |
+| Install config | `pnpm ci:config-posture` | Checks the install bundle: Compose stack, env example and Caddy edge (below) |
+| Workflow policy | `pnpm ci:workflows` | Enforces the CI and release rules in this document |
+| Gate proof | `pnpm ci:selftest` | Fails if a secret, unsafe workflow, server-access workflow, unsafe install stack or over-privileged plaintext database session is *not* rejected |
+| Build | `pnpm build` | Every package builds |
 
-`pnpm verify` runs the same gates locally, including `ci:secrets`, `ci:workflows`,
-and `ci:selftest`.
+`pnpm verify` runs the same gates locally.
 
 ### Clean database migrations
 
-A disposable PostgreSQL service runs the forward-only migration suite:
+A disposable PostgreSQL service (`postgres:17`, the same major version as the install
+stack and `docker-compose.dev.yml`; ADR 0018) runs the forward-only migration suite:
 
 1. `pnpm db:migrate:verify` checks the committed checksum manifest.
 2. `pnpm db:migrate` applies every migration to a database that did not exist
@@ -75,6 +74,7 @@ A disposable PostgreSQL service runs the forward-only migration suite:
 3. `pnpm db:migrate:status --check` fails if anything is still pending.
 4. `pnpm test:migrations` runs the PostgreSQL integration suite, including
    idempotent re-runs, checksum drift, and rollback of a failing migration.
+5. `pnpm test:api-db` runs the repository and Node server integration suites.
 
 The CI database is `taxdesk_migrations_test`; the integration suite refuses to
 run against a database name that does not end in `_test`.
@@ -89,154 +89,118 @@ Two independent scans run for every change:
    new commits do not repeat it.
 2. `pnpm ci:secrets` scans every tracked file with high-confidence rules
    (private-key blocks, cloud and GitHub tokens, JWTs, generic credential
-   assignments) and rejects tracked `.env`, `.dev.vars`, private-key files, and
-   `.wrangler/` state.
+   assignments) and rejects tracked `.env`, `.dev.vars`, a filled-in
+   `taxdesk.env` (only `deploy/taxdesk.env.example` may be committed),
+   private-key files, and `.wrangler/` state.
 
 Neither scanner prints a matched value. Findings contain only the file path,
-line number, and rule ID. Documented placeholders such as
-`REPLACE_WITH_STAGING_HYPERDRIVE_ID` and `<password>` are allowed.
+line number, and rule ID. Documented placeholders such as `<generated>` and
+`<password>` are allowed.
 
-## Secret isolation
+### Install config posture
 
-| Context | Available secrets | Environment |
-| --- | --- | --- |
-| Pull request from this repo or a fork | None beyond the read-only `github.token` | None |
-| Push to `main` (CI) | None beyond the read-only `github.token` | None |
-| Staging deployment | `STAGING_DATABASE_URL`, `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `PLATFORM_POSTURE_EVIDENCE_JSON` | `staging` |
-| Scheduled posture check | `PLATFORM_POSTURE_EVIDENCE_JSON` | `staging` |
-| Production | Not deployed by TD-006 | `production`, required reviewers |
+`pnpm ci:config-posture` reads `deploy/compose.yml`,
+`deploy/taxdesk.env.example` and `deploy/caddy/Caddyfile`. The rules are
+generic, so a new service or env variable is checked without editing the gate:
 
-Create the `staging` GitHub environment with these environment secrets:
+| Check | Rule |
+| --- | --- |
+| `POSTGRES_NO_PUBLISHED_PORT` | The PostgreSQL service publishes no port and does not use a host network mode. |
+| `POSTGRES_INTERNAL_NETWORK_ONLY` | PostgreSQL joins only networks declared `internal: true`. |
+| `APP_CONTAINERS_HARDENED` | Every service running the TaxDesk image is `read_only`, drops `ALL` capabilities, sets `no-new-privileges` and does not run as root. |
+| `NO_PRIVILEGED_CONTAINERS` | No service is privileged, shares the host network or PID namespace, or mounts the Docker socket. |
+| `IMAGE_PINNED_BY_VARIABLE` | The TaxDesk image comes only from `${TAXDESK_IMAGE}`, and the example pins a version, never `latest`. |
+| `THIRD_PARTY_IMAGES_PINNED` | Every other image names an explicit tag or digest that is not `latest`. |
+| `ENV_VARIABLES_DOCUMENTED` | Every `${VAR}` in `compose.yml` is assigned in the env example (a variable with a default may instead be named in a comment). `TAXDESK_ENV_FILE`, the path of the env file itself, is exempt. |
+| `ENV_EXAMPLE_PLACEHOLDERS_ONLY` | Every key, secret, password or token in the example is empty or a `<placeholder>`, and the secret scanner finds nothing. |
+| `COMPOSE_NO_INLINE_SECRETS` | `compose.yml` never sets a secret or a URL password literally. |
+| `CLIENT_IP_HEADER_CONSISTENT` | Caddy sets exactly one client-address header (`header_up … {client_ip}`) and the app's `CLIENT_IP_HEADER` names the same header. |
 
-```text
-STAGING_DATABASE_URL           postgres://<app-role>:<password>@<host>:5432/taxdesk_staging?sslmode=require
-CLOUDFLARE_API_TOKEN           token scoped to the staging Worker and Pages projects
-CLOUDFLARE_ACCOUNT_ID          Cloudflare account ID
-PLATFORM_POSTURE_EVIDENCE_JSON the secret-free posture record described below
-```
+## Workflow policy
 
-Create the non-secret environment variable `STAGING_WEB_URL` with the staging
-Pages branch URL. Configure the `staging` environment with a deployment branch
-rule limited to `main` and required reviewers; manual dispatch is additionally
-restricted to a full 40-character commit SHA. Production secrets are stored only
-in the `production` environment, which must require reviewers and restrict
-deployment to `main`. TD-006 does not deploy production.
-
-The workflow policy gate rejects:
+`pnpm ci:workflows` (`packages/platform/src/workflow-policy.ts`) requires
+`ci.yml` and `release.yml` and rejects, in any workflow:
 
 - `pull_request_target`;
 - a `pull_request` workflow with `environment:` or `secrets.*`;
 - a workflow that reads secrets outside an environment;
-- write permissions other than the scheduled posture workflow's `issues: write`;
+- write permissions at the top level, and any write scope except `contents`,
+  `packages` and `id-token`, which only `release.yml` may request;
 - floating action refs (`@main`, `@latest`, or any non-tag/non-SHA ref);
-- an unguarded `workflow_run` deployment;
-- a manual deployment ref that is not validated as a 40-character SHA.
+- **server access (TD-013):** `ssh`, `scp`, `sftp`, `rsync`, `sshpass`,
+  `ssh-keyscan`, `kubectl`, `helm`, `docker -H`, `DOCKER_HOST`,
+  `docker context` or `wrangler` in any step (comments are ignored); an action
+  whose name mentions ssh, scp, rsync, kube, helm, ansible, terraform,
+  wrangler, cloudflare, deploy or remote; and any secret whose name contains
+  `SSH`, `HOST`, `SERVER`, `DEPLOY`, `DATABASE_URL`, `KUBE`, `CLOUDFLARE`,
+  `PRIVATE_KEY` or `PASSWORD`.
 
-## Staging deployment
+`ci.yml` must run every quality command above and read no secret. `release.yml`
+must run only on pushed `v*` tags, validate the tag with `pnpm ci:release-tag`,
+call the `ci.yml` gate, push to `ghcr.io`, promote a final tag with
+`docker buildx imagetools create`, run `cosign sign` (never with `--key`) and
+`cosign verify`, publish with `gh release create`, read no stored
+secret, and pin every action to a full commit SHA.
 
-The staging deployment performs these steps in order:
+## Release workflow
 
-1. Validate the deployment commit is a full SHA.
-2. Check out exactly that commit.
-3. Install dependencies from the committed lockfile.
-4. `pnpm ci:config-posture` — the committed staging Hyperdrive binding has a
-   concrete ID, no local connection string, the Pages preview binds to the
-   staging Worker, and the database client requires TLS.
-5. `pnpm db:migrate:verify`.
-6. `pnpm db:migrate` with `STAGING_DATABASE_URL`.
-7. `pnpm db:migrate:status --check`.
-8. `pnpm ci:db-posture` — TLS session, TLS-required connection string, and
-   least-privilege role attributes read from PostgreSQL.
-9. Download `staging/latest.manifest.json` from the R2 backup bucket, then
-   `pnpm ci:backup-check --export-manifest latest.manifest.json` — validates
-   `PLATFORM_POSTURE_EVIDENCE_JSON` for point-in-time recovery, independent
-   exports, and alerting, and reads export freshness from the manifest.
-10. `pnpm deploy:api:staging` with `RELEASE_VERSION` set to the deployed SHA.
-11. `pnpm deploy:web:staging`.
-12. `pnpm ci:staging-smoke` against `STAGING_WEB_URL` with the expected release
-    SHA.
+`release.yml` has three jobs:
 
-The smoke check verifies health, app info, the Problem Details error contract,
-request-ID propagation, the `no-store` cache header, and that no response
-contains a connection string or secret marker.
+1. **Validate the release tag** (read-only, full history and tags). `pnpm
+   ci:release-tag` accepts only `vX.Y.Z` (final) and `vX.Y.Z-rc.N`
+   (candidate), and finds the notes in [`CHANGELOG.md`](../../CHANGELOG.md): a
+   final release needs its own `## [X.Y.Z]` section; a candidate falls back to
+   `## [X.Y.Z]`, then `## [Unreleased]`. For a final tag it reads
+   `git tag --points-at HEAD` (`RELEASE_TAGS_AT_COMMIT`) and picks the
+   `vX.Y.Z-rc.N` with the highest `N` on the same commit as the candidate to
+   promote (`PROMOTION_CANDIDATE`). A bad tag shape, missing notes or a final
+   tag with no candidate on its commit stops the release.
+2. **CI gate**: the whole of `ci.yml`, called as a reusable workflow.
+3. **Build, sign and publish**, the only job with write scopes (`contents`,
+   `packages`, `id-token`). It installs no npm packages on the runner and logs
+   in to GitHub Container Registry with the job's own token.
+   - **Candidate** (`vX.Y.Z-rc.N`): builds the image from the `Dockerfile` with
+     `VERSION` set and pushes `ghcr.io/<owner>/taxdesk:<version>`.
+   - **Final** (`vX.Y.Z`): builds nothing. It reads the candidate's digest,
+     verifies the candidate's signature (identity
+     `release.yml@refs/tags/vX.Y.Z-rc.N`), copies the digest to the `X.Y.Z` tag
+     with `docker buildx imagetools create` and checks the tag resolves to the
+     same digest. An install therefore runs exactly the bytes vendor staging
+     tested.
 
-Every gate fails closed. A missing posture secret, stale evidence, failed export,
-disabled PITR, elevated database role, missing migration, or failed smoke check
-stops the deploy before or immediately after the affected step.
+   Both then sign the digest with `cosign sign --yes` (keyless, GitHub OIDC;
+   for a final release this adds a second signature under the final tag) and
+   verify it with the exact identity installs check:
 
-## Recovery and alerting evidence
+   ```text
+   --certificate-oidc-issuer https://token.actions.githubusercontent.com
+   --certificate-identity https://github.com/<owner>/taxdesk/.github/workflows/release.yml@refs/tags/v<version>
+   ```
 
-The posture gate is a provider-neutral, strict Zod contract in
-[`packages/platform/src/contracts.ts`](../../packages/platform/src/contracts.ts).
-Store the record as the `PLATFORM_POSTURE_EVIDENCE_JSON` secret. It must contain
-no host names, database names, credentials, tokens, or client data.
+   It then builds `taxdesk-<version>-bundle.tar.gz` (`deploy/`, `infra/`,
+   `CHANGELOG.md`, `VERSION`, and `IMAGE` holding the signed digest) with a
+   `.sha256` file, and publishes a GitHub Release with both files and the
+   changelog section. A candidate is a GitHub prerelease; a final release is
+   marked latest and names the candidate it promoted. A candidate bundle may
+   omit `infra/` with a warning; a final release without it fails. The cosign
+   version (`v3.1.6`) matches the one `infra/provision.sh` installs.
 
-```json
-{
-  "schemaVersion": 1,
-  "environment": "staging",
-  "recordedAt": "2026-11-04T11:00:00Z",
-  "recordedBy": "Platform operator",
-  "databaseProvider": "managed-postgres",
-  "database": {
-    "connectionUsesTls": true,
-    "tlsEnforcedByApplication": true,
-    "roleIsLeastPrivilege": true,
-    "roleIsDatabaseOwner": false
-  },
-  "pointInTimeRecovery": {
-    "enabled": true,
-    "retentionDays": 7,
-    "verifiedAt": "2026-11-03T11:00:00Z",
-    "method": "provider-console"
-  },
-  "independentExports": {
-    "enabled": true,
-    "provider": "independent-object-store",
-    "storedOutsideDatabaseProvider": true,
-    "encrypted": true,
-    "cadenceHours": 24,
-    "retentionDays": 30
-  },
-  "alerting": {
-    "configured": true,
-    "channel": "operations-issue-queue",
-    "testedAt": "2026-11-03T11:00:00Z",
-    "testFailureAlerted": true
-  }
-}
-```
-
-Record it after provisioning or changing the staging database, after verifying a
-PITR restore window, after setting up or changing the independent export, and
-after a simulated failed export reaches the operator. The daily workflow
-re-validates freshness: evidence older than 30 days, PITR verification older
-than 30 days, or an alerting test older than 90 days fails the check.
-
-Export freshness is not hand-recorded. Both workflows download the latest
-export manifest from R2 and pass it with `--export-manifest` (or
-`PLATFORM_EXPORT_MANIFEST_PATH`). `INDEPENDENT_EXPORT_FRESH` then fails if that
-export failed, is for another environment, or finished more than twice the
-cadence ago. A missing or invalid manifest fails the gate as
-`EXPORT_MANIFEST_INVALID`. Without a manifest, the gate falls back to an
-optional `independentExports.lastSuccessAt` in the evidence, which is useful
-only for local checks.
-
-When the daily check fails, the workflow opens (or comments on) an
-operator-visible GitHub issue titled `Platform posture check failed`, containing
-only the run URL. It never posts evidence values. Fix the cause, update the
-evidence secret, and re-run `Platform posture`.
+The image is private. Each install pulls it with its own read-only token
+([release runbook](../guides/release.md#per-install-pull-tokens)).
 
 ## Proving a failing gate blocks delivery
 
-`pnpm ci:selftest` runs on every CI build and proves three gates reject a
+`pnpm ci:selftest` runs on every CI build and proves these gates reject a
 deliberately failing input:
 
 - a synthetic AWS key is detected by the secret scanner;
 - a `pull_request` workflow that enters `production` and reads
   `secrets.PRODUCTION_DATABASE_URL` is rejected;
-- posture evidence with PITR disabled, exports inside the provider, a stale
-  export, and an unproven failure alert is rejected.
+- a workflow that runs `ssh` to an install with an SSH-key secret is rejected;
+- a Compose stack that publishes PostgreSQL and runs an unpinned image, with a
+  real-looking password in its env example, is rejected;
+- a plaintext database session whose role is a superuser and owns the database
+  fails the database posture check.
 
 For a manual demonstration, open a pull request that intentionally breaks a
 type check, lint rule, test, migration checksum, or secret scan. The required
@@ -248,46 +212,58 @@ check turns red and the PR cannot merge while branch protection is enabled.
 | --- | --- |
 | `pnpm ci:secrets` | Scan tracked files for secrets |
 | `pnpm ci:workflows` | Enforce the workflow security policy |
-| `pnpm ci:config-posture` | Verify the committed staging Hyperdrive/Pages config |
+| `pnpm ci:config-posture` | Check the install bundle (Compose, env example, Caddy) |
 | `pnpm ci:selftest` | Prove the gates reject failing inputs |
-| `pnpm ci:db-posture` | Verify staging TLS and role privileges (`DATABASE_URL`) |
-| `pnpm ci:backup-check` | Validate posture evidence (`--evidence <path>` or `PLATFORM_POSTURE_EVIDENCE_JSON`; `--export-manifest <path>` for export freshness) |
-| `pnpm ci:staging-smoke` | Smoke-test a deployed Pages host (`STAGING_WEB_URL`) |
-| `pnpm ci:backup-verify` | Check the latest export manifest (`--manifest`, optional `--artifact`, `--max-age-hours`) |
+| `pnpm ci:release-tag --tag <tag>` | Validate a release tag and find its changelog notes; a final tag also needs `--tags-at-commit "$(git tag --points-at <commit>)"` |
+| `pnpm ci:staging-smoke --url <https://host>` | Smoke-test a running install (below) |
+| `pnpm ci:db-posture` | Report a database connection's TLS use and role privileges (`DATABASE_URL`; `--allow-insecure-local` for `sslmode=disable`, e.g. an install's database over an SSH tunnel) |
+| `pnpm ci:backup-verify` | Check an export manifest (`--manifest`, optional `--artifact`, `--max-age-hours`) |
 
-The Epic 7 operations commands (`pnpm ops:backup-export`, `ops:backup-decrypt`,
+The operations commands (`pnpm ops:backup-export`, `ops:backup-decrypt`,
 `ops:recovery-snapshot`, `ops:restore-verify`, `ops:sample-import`) are
 documented in [`../guides/backup-and-restore.md`](../guides/backup-and-restore.md)
 and [`../guides/migration-rehearsal.md`](../guides/migration-rehearsal.md).
 
 File-path options (`--out`, `--in`, `--manifest`, `--artifact`, `--expected`,
-`--evidence`, `--export-manifest`, `PLATFORM_EXPORT_MANIFEST_PATH`, and `PLATFORM_POSTURE_EVIDENCE_PATH`) resolve relative to the
-directory you run `pnpm` from, even though the command itself runs inside
-`packages/platform`.
-
-The workflow policy also requires `backup-export.yml`: it must run on a
-schedule in a protected environment, run `pnpm ops:backup-export`, never read
-production secrets, and alert on failure. Only it and `platform-posture.yml`
-may request `issues: write`.
+and `--changelog`) resolve relative to the directory you run `pnpm` from, even
+though the command itself runs inside `packages/platform`.
 
 Every command prints one JSON report as its final stdout line and exits `0` on
 success, `1` on a failed gate, and `2` on a usage error.
+
+### Install smoke check
+
+`pnpm ci:staging-smoke` checks a running install through its public URL, where
+one origin serves the web app, the API and the staff help:
+
+- `/health`: 200, JSON, `Cache-Control: no-store`, the shared contract, the
+  expected environment and release version, the request ID echoed, no secret
+  markers;
+- `/api/v1/app-info`: the shared contract and environment, no secret markers;
+- an unknown `/api/v1/` path: a 404 Problem Details response with the request ID;
+- `/` and a client route (`/clients`): the app shell, with the content security
+  policy, `X-Frame-Options: DENY`, `nosniff` and a referrer policy, plus HSTS
+  over HTTPS;
+- `/help/` without a session: a redirect to sign-in, never guide content.
+
+Options: `--url` (or `STAGING_WEB_URL`), `--release <version>` (or
+`RELEASE_VERSION`), and `--environment production` to check a firm's install
+instead of vendor staging. Plain HTTP is refused except for `localhost`.
 
 ## Failure and rollback
 
 - **Failed CI gate.** Fix the cause in the pull request. Do not merge or bypass
   the required check.
-- **Failed staging deploy.** The previously deployed Worker and Pages versions
-  remain live until the new deploy step succeeds. Re-run the workflow with the
-  last good SHA from `main`, or fix forward with a new commit.
+- **Failed release run.** Nothing reaches an install: installs only change when
+  an operator runs `taxdesk upgrade`. If the image was pushed but a later step
+  failed, delete the incomplete GitHub Release (if any), fix forward, and tag a
+  new candidate; never move or reuse a tag. A final tag whose candidate image is
+  missing or unsigned fails the same way: tag a new candidate on that commit.
 - **Failed migration.** The failing migration's transaction rolls back and no
   ledger row is written. Correct it with a new compensating migration; never
   edit an applied migration.
-- **Failed posture gate.** Do not deploy while TLS, least privilege, PITR,
-  independent exports, or alerting are unverified. Restore the control, update
-  the posture evidence, and re-run the workflow.
-- **Smoke failure after deploy.** Treat the release as failed, inspect the
-  Worker logs by request ID, and redeploy the last good SHA if needed.
+- **Candidate fails on vendor staging.** Do not promote it. Roll vendor staging
+  back with `taxdesk rollback`, fix forward, and tag the next `-rc.N`.
 
 See [migrations.md](migrations.md) for the migration-specific recovery path and
 [environments.md](environments.md) for the environment and secret matrix.

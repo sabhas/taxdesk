@@ -1,0 +1,14 @@
+# EDGE_MODE=cloudflare: the zone uses the Cloudflare proxy with SSL/TLS mode
+# "Full (strict)". Caddy still holds a publicly trusted Let's Encrypt certificate
+# (HTTP-01 through the proxy), which Full (strict) accepts.
+#
+# The firewall allows 80/443 only from Cloudflare's ranges. Caddy also drops any
+# connection whose peer is neither a Cloudflare edge nor a private address (the
+# server's own checks arrive from the Docker network).
+@not_cloudflare {
+	not remote_ip private_ranges
+	not {
+		import /etc/caddy/cloudflare-ips.caddy remote_ip
+	}
+}
+abort @not_cloudflare

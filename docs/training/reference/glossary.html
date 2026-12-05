@@ -43,14 +43,14 @@
                 <tr><td id="g-finalize">Finalize</td><td>Turn a draft invoice into a numbered, frozen one</td></tr>
                 <tr><td id="g-gst-pst">GST / PST registration</td><td>Ticks on a client. A GST-registered client gets a Sales Tax return case (STR Original) each month; a PST-registered client gets a Sales Tax on Services case (PSTR).</td></tr>
                 <tr><td id="g-health">/health</td><td>An endpoint reporting only the environment, release version, and request ID</td></tr>
-                <tr><td id="g-hyperdrive">Hyperdrive</td><td>The Cloudflare service that pools the Worker's database connections over TLS</td></tr>
                 <tr><td id="g-idempotency">Idempotency key</td><td>A unique key sent with money, upload, and import commands so a retry never repeats the effect</td></tr>
+                <tr><td id="g-install">Install</td><td>One firm's TaxDesk on its own server: the app, its own PostgreSQL database, the Caddy web front end, and the backup service</td></tr>
                 <tr><td id="g-lineage">Lineage CSV</td><td>Import export mapping each source row to the TaxDesk record it created or updated</td></tr>
                 <tr><td id="g-mfa">MFA / TOTP</td><td>Multi-factor authentication with time-based six-digit codes from an authenticator app</td></tr>
                 <tr><td id="g-minor-units">Minor units</td><td>Money stored as whole paisa (PKR × 100) to avoid rounding errors</td></tr>
                 <tr><td id="g-monthly-job">Monthly job</td><td>Runs daily at 00:05 and opens each registered client's return case for the month just ended, never twice. Shown on Firm settings with Run now.</td></tr>
                 <tr><td id="g-ntn">NTN</td><td>National Tax Number: required for AOP and company clients, optional for individuals. Always masked.</td></tr>
-                <tr><td id="g-operator">Operator</td><td>A person with deployment access (Cloudflare, database, GitHub). Not an app role.</td></tr>
+                <tr><td id="g-operator">Operator</td><td>A person with server access to an install (SSH and the <code>taxdesk</code> command). Not an app role.</td></tr>
                 <tr><td id="g-pitr">PITR</td><td>Point-in-time recovery: the database provider's ability to restore to any moment</td></tr>
                 <tr><td id="g-preparer">Preparer</td><td>The case's primary consultant, who completes checklist items</td></tr>
                 <tr><td id="g-problem-details">Problem Details</td><td>The standard JSON error format every API error uses, including a <code>requestId</code></td></tr>
@@ -66,8 +66,8 @@
                 <tr><td id="g-tax-period">Tax period</td><td>The month a monthly return covers, such as Nov 2026. Its tax year is the July–June year containing it (Nov 2026 is tax year 2027).</td></tr>
                 <tr><td id="g-turnstile">Turnstile</td><td>Cloudflare's "are you human" check, shown after repeated failed sign-ins</td></tr>
                 <tr><td id="g-uat">UAT</td><td>User acceptance testing: checking the software does what the firm needs</td></tr>
+                <tr><td id="g-vendor-staging">Vendor staging</td><td>The vendor's own install, with synthetic data, where each release candidate is checked before firms get it</td></tr>
                 <tr><td id="g-void">Void</td><td>Permanently cancel an invoice that has no net payments. It stays visible.</td></tr>
-                <tr><td id="g-worker">Worker</td><td>The Cloudflare Worker running the TaxDesk API</td></tr>
                 <tr><td id="g-workflow">Workflow template / version</td><td>The statuses, transitions, and checklist a case follows. Published versions never change.</td></tr>
               </tbody>
             </table>

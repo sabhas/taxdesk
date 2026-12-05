@@ -53,7 +53,6 @@ async function world(options: TestHarnessOptions & { connected?: boolean } = {})
   await seedFirm(harness);
   const app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   const cookies = {} as Record<Actor, string>;
   const users = {} as Record<Actor, UserRecord>;
@@ -78,7 +77,7 @@ async function world(options: TestHarnessOptions & { connected?: boolean } = {})
       'X-Request-Id': `bill-${String(++counter)}`,
       Cookie: cookies[call.as],
     };
-    let body: BodyInit | undefined;
+    let body: RequestInit['body'];
     if (call.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(call.body);

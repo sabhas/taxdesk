@@ -73,7 +73,6 @@ async function call(
 function appFor(harness: TestHarness): Hono<AppEnv> {
   return createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
 }
 

@@ -84,7 +84,6 @@ async function world(options: TestHarnessOptions = {}): Promise<World> {
       factoryCalls += 1;
       return Promise.resolve(harness.dependencies);
     },
-    clock: harness.now,
   });
   Object.defineProperty(app, 'factoryCalls', { get: () => factoryCalls });
   const roles: RoleKey[] = ['administrator', 'manager', 'consultant', 'billing', 'read_only'];

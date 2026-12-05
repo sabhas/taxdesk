@@ -1,0 +1,39 @@
+# TaxDesk TLS edge (ADR 0018, TD-009). Values come from the install's env file:
+#   TAXDESK_DOMAIN  the firm's hostname, e.g. taxdesk.example.com
+#   EDGE_MODE       direct (default) or cloudflare; picks edge/<mode>-*.caddy
+#   ACME_EMAIL      contact address for Let's Encrypt
+#   TAXDESK_UPSTREAM  the app container, default app:8787
+#
+# In both modes Caddy computes the caller's address ({client_ip}) and sends it to
+# the app in exactly one header, X-TaxDesk-Client-IP, replacing any value the
+# client sent. The app reads only that header (CLIENT_IP_HEADER).
+
+{
+	email {$ACME_EMAIL}
+	import /etc/caddy/edge/{$EDGE_MODE:direct}-global.caddy
+}
+
+{$TAXDESK_DOMAIN} {
+	import /etc/caddy/edge/{$EDGE_MODE:direct}-site.caddy
+
+	encode zstd gzip
+
+	reverse_proxy {$TAXDESK_UPSTREAM:app:8787} {
+		header_up X-TaxDesk-Client-IP {client_ip}
+		# The app ignores these, but they never carry a client's own claim upstream.
+		header_up -CF-Connecting-IP
+		header_up -X-Real-IP
+		header_up -True-Client-IP
+	}
+
+	# The app sets every security header; only hide the proxy's identity.
+	header {
+		-Server
+		-Via
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

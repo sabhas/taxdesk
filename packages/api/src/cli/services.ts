@@ -16,7 +16,7 @@ function requireTls(connectionString: string): boolean {
 /**
  * Builds the domain services from a deployment database URL. The operator
  * already possesses the database credential; the CLI never accepts an HTTP
- * session and is not exposed by the Worker.
+ * session and is not exposed by the API.
  */
 export function createCliServices(
   connectionString: string,

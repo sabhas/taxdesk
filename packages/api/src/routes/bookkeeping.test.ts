@@ -50,7 +50,6 @@ async function world(options: { connected?: boolean } = {}): Promise<World> {
   await seedFirm(harness);
   const app = createApp({
     dependencyFactory: () => Promise.resolve(harness.dependencies),
-    clock: harness.now,
   });
   const cookies = {} as Record<RoleKey, string>;
   const users = {} as Record<RoleKey, UserRecord>;
@@ -74,7 +73,7 @@ async function world(options: { connected?: boolean } = {}): Promise<World> {
       'X-Request-Id': `books-${String(++counter)}`,
       Cookie: cookies[options.as],
     };
-    let body: BodyInit | undefined;
+    let body: RequestInit['body'];
     if (options.body !== undefined) {
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(options.body);

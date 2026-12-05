@@ -22,7 +22,7 @@ describe('createDatabaseClient', () => {
     expect(db).toEqual({ mockDb: true });
   });
 
-  it('requires TLS and disables prepared statements for Hyperdrive pooling', () => {
+  it('requires TLS and disables prepared statements', () => {
     const connectionString = 'postgres://user:password@localhost:5432/taxdesk';
     createDatabaseClient(connectionString);
     expect(vi.mocked(postgres)).toHaveBeenCalledWith(connectionString, {

@@ -3,18 +3,9 @@ export {
   CheckResultSchema,
   DatabasePrivilegesSchema,
   EvidenceTimestampSchema,
-  PlatformPostureEvidenceSchema,
   SafeLabelSchema,
 } from './contracts.js';
-export type {
-  CheckReport,
-  CheckResult,
-  DatabasePrivileges,
-  LatestExportRecord,
-  PlatformPostureEvaluation,
-  PlatformPostureEvidence,
-  PostureEvaluationOptions,
-} from './contracts.js';
+export type { CheckReport, CheckResult, DatabasePrivileges } from './contracts.js';
 export {
   DatabasePrivilegeRowSchema,
   collectDatabasePosture,
@@ -27,9 +18,8 @@ export type {
   DatabasePostureReport,
   DatabasePrivilegeRow,
 } from './database-posture.js';
-export { evaluateStagingConfig } from './config-posture.js';
-export type { StagingConfigReport, StagingConfigSources } from './config-posture.js';
-export { evaluatePlatformPosture } from './posture.js';
+export { evaluateInstallConfig } from './config-posture.js';
+export type { InstallConfigReport, InstallConfigSources } from './config-posture.js';
 export { listTrackedFiles, scanFiles, scanRepository, scanText } from './secret-scan.js';
 export type { SecretFinding, SecretScanResult } from './secret-scan.js';
 export { runGateSelfTest } from './selftest.js';

@@ -65,6 +65,8 @@ const SECRET_RULES: readonly SecretRule[] = [
 const FORBIDDEN_FILE_PATTERNS: readonly { id: string; pattern: RegExp }[] = [
   { id: 'ENV_FILE', pattern: /(^|\/)\.env(?!\.example$)(?:\.[^/]*)?$/ },
   { id: 'DEV_VARS_FILE', pattern: /(^|\/)\.dev\.vars(?:\.[^/]*)?$/ },
+  // A filled-in install env file (only `taxdesk.env.example` may be committed).
+  { id: 'INSTALL_ENV_FILE', pattern: /(^|\/)taxdesk\.env(?!\.example$)(?:\.[^/]*)?$/ },
   { id: 'PRIVATE_KEY_FILE', pattern: /\.(?:pem|key|p12|pfx|jks|keystore)$/i },
   { id: 'SSH_PRIVATE_KEY_FILE', pattern: /(^|\/)id_(?:rsa|dsa|ecdsa|ed25519)$/ },
   { id: 'WRANGLER_STATE', pattern: /(^|\/)\.wrangler\// },
@@ -147,7 +149,16 @@ function shouldSkipFile(path: string): boolean {
 
 async function readScannableText(root: string, relativePath: string): Promise<string | undefined> {
   const absolutePath = join(root, relativePath);
-  const fileStat = await stat(absolutePath);
+  let fileStat;
+  try {
+    fileStat = await stat(absolutePath);
+  } catch (error) {
+    // A tracked file deleted in the working tree has nothing left to scan.
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw error;
+  }
   if (!fileStat.isFile() || fileStat.size > MAX_FILE_BYTES) {
     return undefined;
   }

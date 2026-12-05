@@ -28,7 +28,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "TaxDesk training guide",
   "url": "index.html",
   "track": "Start",
-  "keywords": "TaxDesk is a private practice-management app for one tax firm: clients, tax cases, documents, invoices and payments, reports, and data migration. This guide teaches people to set it up, use it, and test it. <angle brackets> TD-306 docs/product/prd/ packages/web/src packages/shared/src docs/guides/ docs/technical/ docs/training/ node docs/training/tools/build-search-index.mjs /help/ <!-- help:exclude -->",
+  "keywords": "TaxDesk is a private practice-management app for one tax firm: clients, tax cases, documents, invoices and payments, reports, and data migration. This guide teaches people to set it up, use it, and test it. taxdesk <angle brackets> TD-306 docs/product/prd/ packages/web/src packages/shared/src docs/guides/ docs/technical/ docs/training/ node docs/training/tools/build-search-index.mjs /help/ <!-- help:exclude -->",
   "sections": [
    [
     "tracks",
@@ -56,7 +56,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "How TaxDesk fits together",
   "url": "operators/architecture.html",
   "track": "Operators",
-  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web /api/* /health packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0015 packages/platform ops:* packages/test-utils packages/onedrive-spike pnpm dev:api taxdesk-api-staging taxdesk-api-production taxdesk-web-staging staging taxdesk-web-production main packages/api/.dev.vars wrangler secret put --env staging wrangler secret put --env production 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
+  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0015 packages/platform ops:* packages/test-utils packages/onedrive-spike pnpm dev:api docker-compose.dev.yml .env .env.local /opt/taxdesk/taxdesk.env taxdesk upgrade 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
   "sections": [
    [
     "one-firm",
@@ -84,7 +84,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Backup, restore and lockouts",
   "url": "operators/backup-recovery.html",
   "track": "Operators",
-  "keywords": "The operator procedures for bad days: restoring the database within four hours, and getting a locked-out administrator back in. None of this has an app screen. It all runs from a trusted operator workstation. ci:backup-check pg_dump <environment>/ backup-export.yml ci:backup-verify pnpm ops:backup-export --out --environment --retention-days --storage --key-version pnpm ops:backup-decrypt pg_restore --in --out pnpm ci:backup-verify pnpm ops:recovery-snapshot --out pnpm ops:restore-verify --expected --incident-start --mfa-key-versions --out pnpm ops:sample-import docs/guides/backup-and-restore.md restore.dump DATABASE_URL=<new> pnpm ci:db-posture pnpm ci:staging-smoke restore-evidence.json DATABASE_URL reset-password disable-mfa reactivate user.recovery_* auth.login_failed auth:bootstrap",
+  "keywords": "The operator procedures for bad days: restoring the database within four hours, and getting a locked-out administrator back in. None of this has an app screen. It all runs on the install's server, through the taxdesk command. taxdesk pg_dump backup taxdesk doctor LAST_BACKUP taxdesk upgrade taxdesk rollback BACKUP_ENCRYPTION_KEY pnpm ops:* sudo taxdesk backup sudo taxdesk doctor FAIL sudo taxdesk backups sudo taxdesk restore --object <manifest key> restore-verify sudo taxdesk restore --backup <id> sudo taxdesk rollback sudo taxdesk check-target sudo taxdesk alert-test docs/guides/backup-and-restore.md app /opt/taxdesk/taxdesk.env TAXDESK_IMAGE taxdesk install taxdesk restore pg_restore taxdesk restore --object reset-password disable-mfa reactivate user.recovery_* auth.login_failed auth:bootstrap",
   "sections": [
    [
     "layers",
@@ -92,7 +92,7 @@ window.TAXDESK_GUIDE_INDEX = [
    ],
    [
     "ops-commands",
-    "ops commands"
+    "Backup and restore commands"
    ],
    [
     "restore",
@@ -112,19 +112,19 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "CI and delivery",
   "url": "operators/ci-cd.html",
   "track": "Operators",
-  "keywords": "How a change gets from a pull request to staging, and the gates that stop a bad change on the way. Full detail: docs/technical/ci.md . docs/technical/ci.md ci.yml main pnpm verify deploy-staging.yml platform-posture.yml backup-export.yml pg_dump secrets.* pnpm ci:workflows .github/workflows/ pnpm ci:config-posture pnpm db:migrate:verify pnpm db:migrate STAGING_DATABASE_URL pnpm db:migrate:status --check pnpm ci:db-posture pnpm ci:backup-check PLATFORM_POSTURE_EVIDENCE_JSON pnpm deploy:api:staging RELEASE_VERSION pnpm deploy:web:staging pnpm ci:staging-smoke STAGING_WEB_URL pnpm db:migrate:manifest wrangler tail",
+  "keywords": "How a change gets from a pull request to a signed release, and the gates that stop a bad change on the way. CI never deploys: every install is upgraded by an operator. Full detail: docs/technical/ci.md and docs/guides/release.md . docs/technical/ci.md docs/guides/release.md ci.yml main release.yml pnpm verify vX.Y.Z-rc.N vX.Y.Z pnpm ci:workflows ssh scp rsync docker -H *_SSH_* DATABASE_URL taxdesk doctor secrets.* .github/workflows/ CHANGELOG.md pnpm ci:release-tag ghcr.io/<owner>/taxdesk:X.Y.Z-rc.N taxdesk upgrade X.Y.Z-rc.N ghcr.io/<owner>/taxdesk:X.Y.Z PROMOTION_CANDIDATE taxdesk rollback taxdesk upgrade X.Y.Z pnpm db:migrate:manifest pnpm ci:config-posture compose.yml taxdesk.env.example docker compose logs app",
   "sections": [
    [
     "workflows",
-    "The four workflows"
+    "The two workflows"
    ],
    [
     "branch-protection",
     "Branch protection"
    ],
    [
-    "staging-steps",
-    "Staging delivery, step by step"
+    "release-steps",
+    "Releasing, step by step"
    ],
    [
     "failures",
@@ -140,23 +140,23 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Configuration and secrets",
   "url": "operators/configuration.html",
   "track": "Operators",
-  "keywords": "Every value TaxDesk reads, where it lives in each environment, and what happens if it is missing or changed. 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY auth:recover … disable-mfa CLIENT_DATA_ENCRYPTION_KEY CLIENT_IDENTIFIER_INDEX_KEY STORAGE_TOKEN_ENCRYPTION_KEY TURNSTILE_SECRET_KEY ONEDRIVE_CLIENT_SECRET openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' packages/api/wrangler.toml [vars] [env.staging.vars] [env.production.vars] pnpm dev:api APP_PUBLIC_URL ENVIRONMENT development staging production RELEASE_VERSION /health 0.0.0 <APP_PUBLIC_URL>/settings/storage/callback APP_ORIGIN TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID ONEDRIVE_AUTHORITY consumers DOCUMENT_MAX_UPLOAD_BYTES 262144000 HYPERDRIVE localConnectionString 2c20141d82af41759636c76e43c0da4c REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID API taxdesk-api taxdesk-api-staging taxdesk-api-production 5 19 * * * [env.staging.triggers] [env.production.triggers] wrangler deploy DATABASE_URL db:migrate* auth:bootstrap auth:recover ops:* ci:db-posture --database-url .env.local .env DATABASE_TLS DATABASE_POOL_MAX HOST PORT WEB_DIST_DIR CLIENT_IP_HEADER SHUTDOWN_TIMEOUT_MS node dist/server.js require disable 127.0.0.1 8787 X-Forwarded-For TAXDE",
+  "keywords": "Every value TaxDesk reads, where it lives, and what happens if it is missing or changed. On an install every value is in one root-only file, /opt/taxdesk/taxdesk.env , written by taxdesk install from deploy/taxdesk.env.example . Locally the same names go in the root .env or .env.local . /opt/taxdesk/taxdesk.env taxdesk install deploy/taxdesk.env.example .env .env.local 503 MFA_ENCRYPTION_KEY auth:recover … disable-mfa CLIENT_DATA_ENCRYPTION_KEY CLIENT_IDENTIFIER_INDEX_KEY STORAGE_TOKEN_ENCRYPTION_KEY TURNSTILE_SECRET_KEY ONEDRIVE_CLIENT_SECRET POSTGRES_PASSWORD BACKUP_ENCRYPTION_KEY openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' compose.yml APP_PUBLIC_URL ENVIRONMENT development staging production RELEASE_VERSION /health 0.0.0 <APP_PUBLIC_URL>/settings/storage/callback https://<TAXDESK_DOMAIN> APP_ORIGIN TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID ONEDRIVE_AUTHORITY consumers DOCUMENT_MAX_UPLOAD_BYTES 262144000 TAXDESK_IMAGE taxdesk upgrade latest TAXDESK_RELEASE_REPO TAXDESK_DOMAIN EDGE_MODE ACME_EMAIL direct cloudflare pnpm ci:config-posture deploy/compose.yml taxdesk.env.example DATABASE_URL db:migrate* auth:bootstrap auth:recover ops:* ci:db-posture --database-url DATABASE_TLS DA",
   "sections": [
    [
-    "worker-secrets",
-    "API Worker secrets"
+    "secrets",
+    "Secrets"
    ],
    [
-    "worker-vars",
-    "API Worker variables (not secret)"
+    "settings",
+    "Settings (not secret)"
    ],
    [
     "bindings",
-    "Bindings"
+    "Install-only settings"
    ],
    [
     "cron",
-    "Cron trigger"
+    "Daily job"
    ],
    [
     "cli-env",
@@ -164,7 +164,7 @@ window.TAXDESK_GUIDE_INDEX = [
    ],
    [
     "github",
-    "GitHub environment secrets and variables"
+    "GitHub secrets"
    ],
    [
     "firm-settings",
@@ -180,7 +180,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Local development setup",
   "url": "operators/local-setup.html",
   "track": "Operators",
-  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml docker compose -f docker-compose.dev.yml up -d localhost:5432 docker compose -f docker-compose.dev.yml down -v TAXDESK_DEV_DB_PORT TAXDESK_DEV_DB_PORT=55432 DATABASE_URL pnpm dev:api DATABASE_TLS=disable db:migrate auth:* ops:* cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 0014_service_categories 0015_client_types_and_aop_members business aop company 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets .wrangler/ _test pg_dump",
+  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml docker compose -f docker-compose.dev.yml up -d localhost:5432 docker compose -f docker-compose.dev.yml down -v TAXDESK_DEV_DB_PORT TAXDESK_DEV_DB_PORT=55432 DATABASE_URL pnpm dev:api DATABASE_TLS=disable db:migrate auth:* ops:* cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 0014_service_categories 0015_client_types_and_aop_members business aop company 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets taxdesk.env .wrangler/ _test pg_dump",
   "sections": [
    [
     "prerequisites",
@@ -232,7 +232,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "OneDrive document storage",
   "url": "operators/onedrive.html",
   "track": "Operators",
-  "keywords": "Document files are stored in the firm's OneDrive (Personal) account, in a private app folder. TaxDesk keeps the file's metadata and its OneDrive item ID, never the file contents and never a OneDrive path. Files.ReadWrite.AppFolder offline_access STORAGE_TOKEN_ENCRYPTION_KEY bank-statement 1.pdf TaxDesk staging consumers <APP_PUBLIC_URL>/settings/storage/callback http://localhost:5173/settings/storage/callback ONEDRIVE_CLIENT_SECRET packages/api/.dev.vars pnpm dev:api 503 STORAGE_NOT_CONFIGURED ONEDRIVE_CLIENT_ID",
+  "keywords": "Document files are stored in the firm's OneDrive (Personal) account, in a private app folder. TaxDesk keeps the file's metadata and its OneDrive item ID, never the file contents and never a OneDrive path. Files.ReadWrite.AppFolder offline_access STORAGE_TOKEN_ENCRYPTION_KEY bank-statement 1.pdf TaxDesk staging consumers <APP_PUBLIC_URL>/settings/storage/callback http://localhost:5173/settings/storage/callback https://<install hostname>/settings/storage/callback ONEDRIVE_CLIENT_SECRET .env.local pnpm dev:api 503 STORAGE_NOT_CONFIGURED ONEDRIVE_CLIENT_ID",
   "sections": [
    [
     "how",
@@ -252,7 +252,7 @@ window.TAXDESK_GUIDE_INDEX = [
    ],
    [
     "configure",
-    "2. Configure the Worker"
+    "2. Configure the install"
    ],
    [
     "connect",
@@ -276,8 +276,16 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Production go-live",
   "url": "operators/production.html",
   "track": "Operators",
-  "keywords": "Production holds real client data, so it has a gate in front of it. This page lists what must be true first, then how to provision and deploy. packages/api/wrangler.toml REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID docs/product/production-readiness-review.md PLATFORM_POSTURE_EVIDENCE_JSON ci:backup-check backup-export.yml ci:backup-verify restore-evidence.json docs/guides/migration-rehearsal.md docs/product/security-review-2026-11.md taxdesk-production wrangler.toml [env.production.vars] RELEASE_VERSION APP_PUBLIC_URL TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID wrangler secret put … --env production /health production /api/v1/app-info pnpm auth:bootstrap sales_tax_job.* auth.login_failed",
+  "keywords": "Production holds real client data, so it has a gate in front of it. This page lists what must be true first, then how to provision and deploy. taxdesk install docs/guides/new-firm-onboarding.md docs/guides/install-and-upgrade.md deploy/ /opt/taxdesk /opt/taxdesk/taxdesk.env deploy/taxdesk.env.example app TAXDESK_IMAGE node postgres postgres-data docker compose exec postgres psql -U taxdesk caddy X-TaxDesk-Client-IP backup doctor taxdesk-state EDGE_MODE direct TAXDESK_DOMAIN cloudflare CF-Connecting-IP deploy/caddy/cloudflare-ips.caddy dc run --rm app node /app/api/cli/bootstrap.js /app/api/cli/recover.js dc logs app taxdesk sudo ./infra/provision.sh --edge-mode direct --ssh-key \"…\" --check sudo taxdesk install auth:bootstrap sudo taxdesk doctor FAIL sudo taxdesk upgrade 1.5.0 /health sudo taxdesk rollback restore-verify sudo taxdesk backup restore backups sudo taxdesk alert-test --unsigned-test-image TAXDESK_ALLOW_UNSIGNED_TEST_IMAGES=1 docs/product/production-readiness-review.md taxdesk doctor taxdesk check-target taxdesk alert-test docs/guides/migration-rehearsal.md docs/product/security-review-2026-11.md production /api/v1/app-info taxdesk rollback sales_tax_job.* auth.login_fai",
   "sections": [
+   [
+    "install-stack",
+    "The install stack"
+   ],
+   [
+    "taxdesk-cli",
+    "The taxdesk command"
+   ],
    [
     "gate",
     "The go-live gate"
@@ -300,7 +308,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Staging environment",
   "url": "operators/staging.html",
   "track": "Operators",
-  "keywords": "Staging is a full copy of production that only ever holds synthetic data. You use it to demonstrate stories, to run UAT, and to rehearse migrations and restores. main deploy-staging.yml docs/guides/staging-deployment.md ci:db-posture [env.staging] 0002 0015 pnpm exec wrangler login pnpm exec wrangler whoami taxdesk_staging CREATEDB CREATEROLE [[env.staging.hyperdrive]] packages/api/wrangler.toml pnpm ci:config-posture permission denied for schema public 0014 public pnpm db:migrate pnpm auth:bootstrap pnpm ci:db-posture business pnpm deploy:api:staging [env.staging.vars] TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID APP_PUBLIC_URL staging [env.preview] taxdesk-api-staging pnpm deploy:web:staging https://staging.taxdesk-web-staging.pages.dev DATABASE_URL=\"…staging…\" pnpm auth:bootstrap GET /health Cache-Control: no-store requestId pnpm exec wrangler tail taxdesk-api-staging /health",
+  "keywords": "Vendor staging is an ordinary TaxDesk install on the vendor's own server, at a hostname on the vendor's domain. It only ever holds synthetic data. You use it to prove each release candidate before firms get it, to demonstrate stories, to run UAT, and to rehearse migrations and restores. taxdesk upgrade docs/guides/release.md docs/guides/install-and-upgrade.md taxdesk install infra/provision.sh staging.<vendor-domain> direct cloudflare https://<staging-host>/settings/storage/callback ENVIRONMENT=staging auth:bootstrap GET /health Cache-Control: no-store requestId taxdesk doctor /health",
   "sections": [
    [
     "current-state",
@@ -328,14 +336,14 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Glossary",
   "url": "reference/glossary.html",
   "track": "Reference",
-  "keywords": "Terms used in TaxDesk and in this guide. requestId",
+  "keywords": "Terms used in TaxDesk and in this guide. taxdesk requestId",
   "sections": []
  },
  {
   "title": "Security and data handling",
   "url": "reference/security-data-handling.html",
   "track": "Reference",
-  "keywords": "TaxDesk holds national tax identifiers, financial records, and client documents. The software does a lot to protect them. These are the habits it relies on people to keep. auth.login_failed auth:recover restore.dump ops:sample-import 00000 example.test __Host-",
+  "keywords": "TaxDesk holds national tax identifiers, financial records, and client documents. The software does a lot to protect them. These are the habits it relies on people to keep. auth.login_failed auth:recover restore.dump taxdesk ops:sample-import 00000 example.test __Host-",
   "sections": [
    [
     "everyone",
@@ -363,7 +371,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Release status and limits",
   "url": "reference/status-limitations.html",
   "track": "Reference",
-  "keywords": "What is finished, what still needs sign-off, and what TaxDesk deliberately does not do yet. Snapshot of docs/product/status.md as of 14 November 2026. Check that file for the live state. docs/product/status.md MFA_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID not_started imports.manage ci:secrets pnpm verify",
+  "keywords": "What is finished, what still needs sign-off, and what TaxDesk deliberately does not do yet. Snapshot of docs/product/status.md as of 14 November 2026. Check that file for the live state. docs/product/status.md taxdesk taxdesk install ci:staging-smoke MFA_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID not_started imports.manage ci:secrets pnpm verify",
   "sections": [
    [
     "status",
@@ -387,7 +395,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Troubleshooting",
   "url": "reference/troubleshooting.html",
   "track": "Reference",
-  "keywords": "Symptoms, causes, and fixes, starting with what staff see, then operator problems. Always note the request ID from an error message: it links straight to the audit event and the server log. TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY 412 503 wrangler secret list --env <env> STORAGE_NOT_CONFIGURED ONEDRIVE_CLIENT_ID AADSTS50011 <APP_PUBLIC_URL>/settings/storage/callback AADSTS65001 consent_required Files.ReadWrite.AppFolder APP_PUBLIC_URL /health .env db:migrate:verify db:migrate:manifest permission denied for schema public /api API packages/web/wrangler.toml auth:bootstrap auth:recover MFA_ENCRYPTION_KEY disable-mfa CLIENT_IDENTIFIER_INDEX_KEY ci:secrets <…> EXAMPLE node_modules just reinstall-force pnpm install --force",
+  "keywords": "Symptoms, causes, and fixes, starting with what staff see, then operator problems. Always note the request ID from an error message: it links straight to the audit event and the server log. TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY 412 503 taxdesk doctor /opt/taxdesk/taxdesk.env STORAGE_NOT_CONFIGURED ONEDRIVE_CLIENT_ID AADSTS50011 <APP_PUBLIC_URL>/settings/storage/callback AADSTS65001 consent_required Files.ReadWrite.AppFolder APP_PUBLIC_URL https://<TAXDESK_DOMAIN> TAXDESK_DOMAIN /health docker compose -f docker-compose.dev.yml up -d DATABASE_URL .env db:migrate:verify db:migrate:manifest permission denied for schema public docker compose logs caddy app auth:bootstrap auth:recover MFA_ENCRYPTION_KEY disable-mfa CLIENT_IDENTIFIER_INDEX_KEY ci:secrets <…> EXAMPLE node_modules just reinstall-force pnpm install --force",
   "sections": [
    [
     "staff",

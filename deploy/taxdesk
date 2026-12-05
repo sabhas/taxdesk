@@ -1,0 +1,840 @@
+#!/usr/bin/env bash
+# TaxDesk operator CLI (ADR 0018, TD-010 to TD-012). Installed to
+# /usr/local/bin/taxdesk; the install bundle lives in /opt/taxdesk.
+#
+#   taxdesk install            first install: settings, keys, stack, migrations, first administrator
+#   taxdesk doctor             health report; exits non-zero on any failure
+#   taxdesk backup             run the encrypted backup now and upload it
+#   taxdesk upgrade <version>  verify, back up, migrate, replace the app, wait for /health
+#   taxdesk rollback           restore the pre-upgrade backup and the previous image
+#   taxdesk restore            restore a backup from this server or the backup target
+#   taxdesk backups            list backups on the target (needs a read credential)
+#   taxdesk check-target       prove the install credential cannot delete backups
+#   taxdesk alert-test         send a test alert
+#   taxdesk version            installed and running versions
+#
+# Bash handles prompts and `docker compose`; everything that needs tests runs in
+# the image (`node /app/platform/taxdesk.js`). No secret is ever printed:
+# secrets are read with `read -s` and reach containers through the environment
+# of one command, never through command-line arguments.
+#
+# Environment (operators normally set none of these):
+#   TAXDESK_HOME        bundle and env file directory (default /opt/taxdesk)
+#   TAXDESK_PROJECT     Compose project name (default taxdesk)
+#   TAXDESK_COMPOSE_OVERRIDE  extra Compose file (local tests only)
+#   TAXDESK_COSIGN      cosign binary (default cosign)
+#   TAXDESK_HEALTH_TIMEOUT    seconds to wait for /health (default 180)
+#   TAXDESK_ALLOW_UNSIGNED_TEST_IMAGES=1  TEST ONLY: lets --unsigned-test-image
+#                       skip signature verification for a locally built image.
+#                       Never set on a firm's server.
+
+set -euo pipefail
+umask 077
+
+TAXDESK_HOME="${TAXDESK_HOME:-/opt/taxdesk}"
+ENV_FILE="$TAXDESK_HOME/taxdesk.env"
+COMPOSE_FILE="$TAXDESK_HOME/compose.yml"
+STATE_DIR="$TAXDESK_HOME/state"
+UPGRADE_STATE="$STATE_DIR/upgrade.state"
+HISTORY="$STATE_DIR/history.log"
+PROJECT="${TAXDESK_PROJECT:-taxdesk}"
+COSIGN="${TAXDESK_COSIGN:-cosign}"
+HEALTH_TIMEOUT="${TAXDESK_HEALTH_TIMEOUT:-180}"
+OIDC_ISSUER="https://token.actions.githubusercontent.com"
+IN_IMAGE_CLI="/app/platform/taxdesk.js"
+export TAXDESK_ENV_FILE="$ENV_FILE"
+
+# --- output --------------------------------------------------------------------
+
+info() { printf '%s\n' "$*"; }
+step() { printf '\n==> %s\n' "$*"; }
+warn() { printf 'WARNING: %s\n' "$*" >&2; }
+die() {
+  printf 'ERROR: %s\n' "$*" >&2
+  exit 1
+}
+
+usage() {
+  sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'
+}
+
+# --- guards --------------------------------------------------------------------
+
+require_root() {
+  # A scratch TAXDESK_HOME (tests, local demonstrations) may run as any user;
+  # the real install directory is root's.
+  if [ "$TAXDESK_HOME" = "/opt/taxdesk" ] && [ "$(id -u)" -ne 0 ]; then
+    die "run taxdesk as root (sudo taxdesk $*)."
+  fi
+}
+
+require_installed() {
+  [ -f "$ENV_FILE" ] || die "no install found: $ENV_FILE does not exist. Run taxdesk install first."
+  [ -f "$COMPOSE_FILE" ] || die "$COMPOSE_FILE is missing; unpack the release bundle into $TAXDESK_HOME."
+}
+
+# --- env file ------------------------------------------------------------------
+
+# Prints one setting from the env file (quotes removed). Never source the file:
+# a value could contain shell syntax.
+env_get() {
+  local value
+  value="$(sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1)"
+  case "$value" in
+    \'*\') value="${value#\'}"; value="${value%\'}" ;;
+    \"*\") value="${value#\"}"; value="${value%\"}" ;;
+  esac
+  printf '%s' "$value"
+}
+
+# Sets one non-secret setting (image references only), keeping mode 600.
+env_set() {
+  local name="$1" value="$2" tmp
+  case "$value" in
+    *[!A-Za-z0-9._:/@-]*) die "refusing to write an unexpected value for $name." ;;
+  esac
+  tmp="$(mktemp "$ENV_FILE.XXXXXX")"
+  if grep -q "^$name=" "$ENV_FILE"; then
+    awk -v n="$name" -v v="$value" 'BEGIN { FS = "=" } $1 == n { print n "=" v; next } { print }' "$ENV_FILE" >"$tmp"
+  else
+    cat "$ENV_FILE" >"$tmp"
+    printf '%s=%s\n' "$name" "$value" >>"$tmp"
+  fi
+  chmod 600 "$tmp"
+  mv "$tmp" "$ENV_FILE"
+}
+
+# --- state ---------------------------------------------------------------------
+
+ensure_state_dir() {
+  mkdir -p "$STATE_DIR"
+  chmod 700 "$STATE_DIR"
+}
+
+state_get() {
+  [ -f "$UPGRADE_STATE" ] || return 0
+  sed -n "s/^$1=//p" "$UPGRADE_STATE" | tail -n 1
+}
+
+state_set() {
+  local name="$1" value="$2" tmp
+  ensure_state_dir
+  tmp="$(mktemp "$UPGRADE_STATE.XXXXXX")"
+  if [ -f "$UPGRADE_STATE" ]; then
+    grep -v "^$name=" "$UPGRADE_STATE" >"$tmp" || true
+  fi
+  printf '%s=%s\n' "$name" "$value" >>"$tmp"
+  mv "$tmp" "$UPGRADE_STATE"
+}
+
+now_utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+
+record() {
+  ensure_state_dir
+  printf '%s %s\n' "$(now_utc)" "$*" >>"$HISTORY"
+}
+
+phase() {
+  state_set PHASE "$1"
+  state_set UPDATED_AT "$(now_utc)"
+  record "upgrade phase=$1 target=$(state_get TARGET_VERSION)"
+}
+
+# --- docker --------------------------------------------------------------------
+
+dc() {
+  local files=(-f "$COMPOSE_FILE")
+  if [ -n "${TAXDESK_COMPOSE_OVERRIDE:-}" ]; then
+    files+=(-f "$TAXDESK_COMPOSE_OVERRIDE")
+  fi
+  docker compose -p "$PROJECT" --env-file "$ENV_FILE" "${files[@]}" "$@"
+}
+
+# Runs the in-image CLI in a one-off `backup` container (state volume, egress).
+in_image() {
+  dc run --rm -T backup node "$IN_IMAGE_CLI" "$@"
+}
+
+registry_login() {
+  local image="$1" user token registry
+  token="$(env_get TAXDESK_REGISTRY_TOKEN)"
+  user="$(env_get TAXDESK_REGISTRY_USERNAME)"
+  [ -n "$token" ] || return 0
+  registry="${image%%/*}"
+  printf '%s' "$token" | docker login "$registry" --username "${user:-taxdesk}" --password-stdin >/dev/null ||
+    die "could not sign in to $registry with the install's pull token."
+}
+
+# Release versions as typed by the operator (a leading v is accepted) and as
+# signed: the release workflow runs for tag vX.Y.Z or vX.Y.Z-rc.N.
+VERSION_PATTERN='^v?[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+SIGNED_VERSION_PATTERN='^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$'
+
+# Verifies the release signature (cosign keyless, GitHub OIDC) and prints the
+# image pinned by digest. The certificate must name exactly the release
+# workflow of TAXDESK_RELEASE_REPO run for the tag of this version. With --unsigned-test-image (TEST ONLY, refused unless
+# TAXDESK_ALLOW_UNSIGNED_TEST_IMAGES=1) a local image is used unverified.
+verify_image() {
+  local image="$1" unsigned="$2" release_repo="$3" version="$4" output digest
+  grep -Eq "$SIGNED_VERSION_PATTERN" <<<"$version" ||
+    die "$version is not a release version (X.Y.Z or X.Y.Z-rc.N). Nothing was changed."
+  if [ "$unsigned" = "1" ]; then
+    [ "${TAXDESK_ALLOW_UNSIGNED_TEST_IMAGES:-}" = "1" ] ||
+      die "--unsigned-test-image is for local tests only and needs TAXDESK_ALLOW_UNSIGNED_TEST_IMAGES=1. Production upgrades always verify the signature."
+    docker image inspect "$image" >/dev/null 2>&1 || die "test image $image is not present locally."
+    warn "TEST ONLY: the signature of $image was NOT verified."
+    printf '%s' "$image"
+    return 0
+  fi
+  command -v "$COSIGN" >/dev/null 2>&1 || die "cosign is not installed; run infra/provision.sh."
+  if ! output="$("$COSIGN" verify \
+    --certificate-oidc-issuer "$OIDC_ISSUER" \
+    --certificate-identity "https://github.com/${release_repo}/.github/workflows/release.yml@refs/tags/v${version}" \
+    "$image" 2>/dev/null)"; then
+    die "the signature of $image did not verify. Nothing was changed."
+  fi
+  digest="$(printf '%s' "$output" | grep -o '"docker-manifest-digest":"sha256:[0-9a-f]\{64\}"' | head -n 1 | sed 's/.*"\(sha256:[0-9a-f]*\)"/\1/')"
+  [ -n "$digest" ] || die "the signature of $image verified but named no image digest. Nothing was changed."
+  printf '%s@%s' "${image%@*}" "$digest"
+}
+
+pull_image() {
+  if docker image inspect "$1" >/dev/null 2>&1; then
+    return 0
+  fi
+  docker pull --quiet "$1" >/dev/null || die "could not pull $1."
+}
+
+app_health() {
+  local cid
+  cid="$(dc ps -q app 2>/dev/null | head -n 1)"
+  [ -n "$cid" ] || {
+    printf 'missing'
+    return 0
+  }
+  docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$cid" 2>/dev/null || printf 'missing'
+}
+
+wait_healthy() {
+  local waited=0 status
+  while [ "$waited" -lt "$HEALTH_TIMEOUT" ]; do
+    status="$(app_health)"
+    [ "$status" = "healthy" ] && return 0
+    sleep 2
+    waited=$((waited + 2))
+  done
+  return 1
+}
+
+json_field() {
+  # Prints a string field from a one-line JSON report (`"name":"value"`).
+  grep -o "\"$1\":\"[^\"]*\"" | head -n 1 | sed "s/^\"$1\":\"//; s/\"\$//"
+}
+
+# --- install -------------------------------------------------------------------
+
+NON_INTERACTIVE=0
+
+# ask VAR "Question" [default]: a non-secret answer, kept in TAXDESK_INSTALL_VAR.
+ask() {
+  local name="TAXDESK_INSTALL_$1" question="$2" default="${3:-}" answer current
+  current="$(eval "printf '%s' \"\${$name:-}\"")"
+  if [ -n "$current" ]; then
+    export "${name?}"
+    return 0
+  fi
+  if [ "$NON_INTERACTIVE" = "1" ]; then
+    answer="$default"
+  else
+    if [ -n "$default" ]; then
+      read -r -p "$question [$default]: " answer
+    else
+      read -r -p "$question: " answer
+    fi
+    [ -n "$answer" ] || answer="$default"
+  fi
+  printf -v "$name" '%s' "$answer"
+  export "${name?}"
+}
+
+# ask_secret VAR "Question": read without echo; never printed.
+ask_secret() {
+  local name="TAXDESK_INSTALL_$1" question="$2" answer current
+  current="$(eval "printf '%s' \"\${$name:-}\"")"
+  if [ -n "$current" ] || [ "$NON_INTERACTIVE" = "1" ]; then
+    export "${name?}"
+    return 0
+  fi
+  read -r -s -p "$question (not shown): " answer
+  printf '\n'
+  printf -v "$name" '%s' "$answer"
+  export "${name?}"
+}
+
+collect_answers() {
+  local default_version="" owner_repo repo_lower
+  [ -f "$TAXDESK_HOME/VERSION" ] && default_version="$(tr -d '[:space:]' <"$TAXDESK_HOME/VERSION")"
+  info "Answer each question; press Enter to accept a [default]. Secrets are not shown as you type."
+  step "Release"
+  ask TAXDESK_RELEASE_REPO "GitHub repository releases come from (owner/name)" "${TAXDESK_RELEASE_REPO_DEFAULT:-}"
+  owner_repo="$TAXDESK_INSTALL_TAXDESK_RELEASE_REPO"
+  repo_lower="$(printf '%s' "$owner_repo" | tr '[:upper:]' '[:lower:]')"
+  ask TAXDESK_IMAGE_REPOSITORY "Image repository" "ghcr.io/$repo_lower"
+  ask VERSION "Version to install" "$default_version"
+  ask ENVIRONMENT "Environment (production or staging)" "production"
+  ask TAXDESK_REGISTRY_USERNAME "Registry user name for the pull token" "taxdesk"
+  ask_secret TAXDESK_REGISTRY_TOKEN "Image pull token (read-only)"
+  step "Domain and edge"
+  ask TAXDESK_DOMAIN "Firm hostname (e.g. taxdesk.firm.example)"
+  ask EDGE_MODE "Edge mode: direct (Let's Encrypt) or cloudflare (proxied, Full strict)" "direct"
+  ask ACME_EMAIL "Contact email for Let's Encrypt"
+  step "Backup target (S3-compatible, upload-only credential)"
+  ask BACKUP_S3_ENDPOINT "Endpoint URL (e.g. https://<account>.r2.cloudflarestorage.com)"
+  ask BACKUP_S3_REGION "Region" "auto"
+  ask BACKUP_S3_BUCKET "Bucket"
+  ask BACKUP_S3_PREFIX "Folder inside the bucket" "taxdesk"
+  ask BACKUP_S3_PATH_STYLE "Path-style addressing (true for R2, B2, MinIO)" "true"
+  ask BACKUP_S3_ACCESS_KEY_ID "Access key id"
+  ask_secret BACKUP_S3_SECRET_ACCESS_KEY "Secret access key"
+  ask BACKUP_TIME "Daily backup time, firm time (HH:MM)" "02:00"
+  step "Document storage (Microsoft Entra app)"
+  ask ONEDRIVE_CLIENT_ID "Application (client) id"
+  ask_secret ONEDRIVE_CLIENT_SECRET "Client secret (Enter for a public client)"
+  ask ONEDRIVE_AUTHORITY "Tenant segment (Enter for consumers)" ""
+  step "Sign-in protection (Cloudflare Turnstile widget for this firm)"
+  ask TURNSTILE_SITE_KEY "Turnstile site key"
+  ask_secret TURNSTILE_SECRET_KEY "Turnstile secret key"
+  step "Alerts"
+  ask ALERT_CHANNEL "Alert channel: email or webhook" "email"
+  if [ "$TAXDESK_INSTALL_ALERT_CHANNEL" = "webhook" ]; then
+    ask_secret ALERT_WEBHOOK_URL "Webhook URL (https)"
+  else
+    ask ALERT_EMAIL_TO "Send alerts to (comma-separated emails)"
+    ask SMTP_HOST "SMTP server"
+    ask SMTP_PORT "SMTP port" "587"
+    ask SMTP_SECURITY "SMTP security: starttls (587) or tls (465)" "starttls"
+    ask SMTP_USERNAME "SMTP user name"
+    ask_secret SMTP_PASSWORD "SMTP password"
+    ask SMTP_FROM "From address"
+  fi
+}
+
+collect_admin() {
+  step "First administrator"
+  ask ADMIN_FIRM_NAME "Firm name"
+  ask ADMIN_USERNAME "Administrator username (3-32 letters, digits, . _ -)"
+  ask ADMIN_DISPLAY_NAME "Administrator display name"
+}
+
+render_env_file() {
+  local image="$1" args=() name
+  # Every answer travels as an environment variable of this one command.
+  # The first administrator's details are not settings and stay out of it.
+  for name in $(compgen -e | grep '^TAXDESK_INSTALL_' | grep -v '^TAXDESK_INSTALL_ADMIN_' || true); do
+    args+=(-e "$name")
+  done
+  docker run --rm --network none --user "$(id -u):$(id -g)" \
+    -v "$TAXDESK_HOME:/install" ${args[@]+"${args[@]}"} \
+    "$image" node "$IN_IMAGE_CLI" render-env --out /install/taxdesk.env >/dev/null ||
+    die "the settings are not valid (listed above). Nothing was started; run taxdesk install again."
+  chmod 600 "$ENV_FILE"
+  [ "$(id -u)" -ne 0 ] || chown root:root "$ENV_FILE"
+}
+
+is_bootstrapped() {
+  local count
+  count="$(dc exec -T postgres psql -U taxdesk -d taxdesk -Atc \
+    "select count(*) from firm_settings where bootstrap_completed_at is not null" 2>/dev/null || printf '0')"
+  [ "$(printf '%s' "$count" | tr -d '[:space:]')" != "0" ]
+}
+
+cmd_install() {
+  local unsigned=0 image pinned domain username
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --non-interactive) NON_INTERACTIVE=1 ;;
+      --unsigned-test-image) unsigned=1 ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+  require_root install
+  [ -f "$COMPOSE_FILE" ] || die "$COMPOSE_FILE is missing; unpack the release bundle into $TAXDESK_HOME first."
+  command -v docker >/dev/null 2>&1 || die "Docker is not installed; run infra/provision.sh first."
+  ensure_state_dir
+
+  if [ -f "$ENV_FILE" ]; then
+    step "Resuming: $ENV_FILE exists, so settings and keys are kept as they are"
+    image="$(env_get TAXDESK_IMAGE)"
+    registry_login "$image"
+    pull_image "$image"
+  else
+    collect_answers
+    [ -n "${TAXDESK_INSTALL_VERSION:-}" ] || die "a version is required."
+    TAXDESK_INSTALL_VERSION="${TAXDESK_INSTALL_VERSION#v}"
+    image="$TAXDESK_INSTALL_TAXDESK_IMAGE_REPOSITORY:$TAXDESK_INSTALL_VERSION"
+    step "Verifying and pulling $image"
+    if [ -n "${TAXDESK_INSTALL_TAXDESK_REGISTRY_TOKEN:-}" ]; then
+      printf '%s' "$TAXDESK_INSTALL_TAXDESK_REGISTRY_TOKEN" |
+        docker login "${image%%/*}" --username "${TAXDESK_INSTALL_TAXDESK_REGISTRY_USERNAME:-taxdesk}" --password-stdin >/dev/null ||
+        die "could not sign in to ${image%%/*} with the pull token."
+    fi
+    pinned="$(verify_image "$image" "$unsigned" "$TAXDESK_INSTALL_TAXDESK_RELEASE_REPO" "${TAXDESK_INSTALL_VERSION#v}")"
+    pull_image "$pinned"
+    TAXDESK_INSTALL_TAXDESK_IMAGE="$pinned"
+    export TAXDESK_INSTALL_TAXDESK_IMAGE
+    step "Generating keys and writing $ENV_FILE (mode 600)"
+    render_env_file "$pinned"
+    image="$pinned"
+    info "Wrote $ENV_FILE. Copy it to the offline key store now: losing a key loses the data it protects."
+  fi
+  record "install image=$image"
+  domain="$(env_get TAXDESK_DOMAIN)"
+
+  step "Starting PostgreSQL"
+  dc up -d --wait postgres
+  step "Running database migrations"
+  dc run --rm -T app node /app/database/migrate.js up
+
+  if is_bootstrapped; then
+    step "The first administrator already exists; skipping bootstrap"
+    username=""
+  else
+    collect_admin
+    username="$TAXDESK_INSTALL_ADMIN_USERNAME"
+    step "Creating the first administrator"
+    if [ "$NON_INTERACTIVE" = "1" ]; then
+      [ -n "${TAXDESK_INSTALL_ADMIN_PASSWORD:-}" ] || die "TAXDESK_INSTALL_ADMIN_PASSWORD is required with --non-interactive."
+      # The password reaches the bootstrap prompt on stdin, never as an argument.
+      # The prompt reads one line per question, so the confirmation is sent
+      # after a pause (a line that arrives early is dropped by readline).
+      {
+        printf '%s\n' "$TAXDESK_INSTALL_ADMIN_PASSWORD"
+        sleep 2
+        printf '%s\n' "$TAXDESK_INSTALL_ADMIN_PASSWORD"
+        sleep 2
+      } |
+        dc run --rm -T app node /app/api/cli/bootstrap.js \
+          --firm-name "$TAXDESK_INSTALL_ADMIN_FIRM_NAME" \
+          --username "$username" \
+          --display-name "$TAXDESK_INSTALL_ADMIN_DISPLAY_NAME" >/dev/null ||
+        die "auth:bootstrap failed; fix the problem above and run taxdesk install again."
+    else
+      info "Type the administrator's first password (minimum 12 characters). It is not shown."
+      # Stdout stays on the terminal: the password prompts are written there.
+      # The tool prints no secret (only the created user's ids).
+      dc run --rm app node /app/api/cli/bootstrap.js \
+        --firm-name "$TAXDESK_INSTALL_ADMIN_FIRM_NAME" \
+        --username "$username" \
+        --display-name "$TAXDESK_INSTALL_ADMIN_DISPLAY_NAME" ||
+        die "auth:bootstrap failed; fix the problem above and run taxdesk install again."
+    fi
+  fi
+
+  step "Starting TaxDesk"
+  dc up -d
+  wait_healthy || die "the app did not become healthy within ${HEALTH_TIMEOUT}s. See: taxdesk logs app"
+
+  step "First backup"
+  if ! in_image backup --reason install; then
+    warn "the first backup failed. Fix the backup target, then run: taxdesk backup"
+  fi
+  step "Checking the backup credential cannot delete"
+  if ! in_image check-target; then
+    warn "the backup credential is not upload-only. See docs/guides/new-firm-onboarding.md."
+  fi
+
+  record "install complete domain=$domain"
+  step "TaxDesk is installed"
+  info "Address:  https://$domain/"
+  if [ -n "$username" ]; then
+    cat <<EOF
+
+First administrator invitation
+------------------------------
+Send this to the firm's administrator (it contains no password):
+
+  Open https://$domain/ and sign in with the username "$username" and the
+  first password agreed with your operator. TaxDesk then asks you to set up
+  two-step sign-in (MFA) with an authenticator app and shows recovery codes
+  once: store them safely. Then add your staff under Users; each person gets
+  an invitation link in the app.
+
+EOF
+  fi
+  info "Next: taxdesk doctor"
+}
+
+# --- doctor --------------------------------------------------------------------
+
+cmd_doctor() {
+  local failed=0 service running health
+  require_root doctor
+  require_installed
+  running="$(dc ps --status running --services 2>/dev/null || true)"
+  for service in app postgres caddy backup; do
+    if grep -qx "$service" <<<"$running"; then
+      printf 'OK    %-16s  running\n' "SERVICE_$(printf '%s' "$service" | tr '[:lower:]' '[:upper:]')"
+    else
+      printf 'FAIL  %-16s  not running\n' "SERVICE_$(printf '%s' "$service" | tr '[:lower:]' '[:upper:]')"
+      failed=1
+    fi
+  done
+  health="$(app_health)"
+  if [ "$health" = "healthy" ]; then
+    printf 'OK    %-16s  healthy\n' APP_HEALTH
+  else
+    printf 'FAIL  %-16s  %s\n' APP_HEALTH "$health"
+    failed=1
+  fi
+  in_image doctor "$@" || failed=1
+  if [ "$(state_get PHASE)" = "migration-failed" ] || [ "$(state_get PHASE)" = "health-failed" ]; then
+    printf 'FAIL  %-16s  upgrade to %s stopped at %s; run taxdesk rollback\n' UPGRADE \
+      "$(state_get TARGET_VERSION)" "$(state_get PHASE)"
+    failed=1
+  fi
+  return "$failed"
+}
+
+# --- backup --------------------------------------------------------------------
+
+cmd_backup() {
+  require_root backup
+  require_installed
+  in_image backup --reason manual
+}
+
+# --- upgrade -------------------------------------------------------------------
+
+# The pre-migration window runs from stopping the app until migrations start.
+# Any failure or interrupt inside it (a command failing under set -e, Ctrl-C,
+# TERM) puts the previous image back and starts it, so the app is never left
+# stopped without a reason. Once migrations start the trap is cleared: from then
+# on recovery is taxdesk rollback.
+UPGRADE_WINDOW_PREVIOUS=""
+
+open_upgrade_window() {
+  UPGRADE_WINDOW_PREVIOUS="$1"
+  trap 'abort_upgrade_window $?' ERR INT TERM EXIT
+}
+
+close_upgrade_window() {
+  trap - ERR INT TERM EXIT
+  UPGRADE_WINDOW_PREVIOUS=""
+}
+
+abort_upgrade_window() {
+  local status="$1" previous="$UPGRADE_WINDOW_PREVIOUS"
+  close_upgrade_window
+  set +e
+  [ -n "$previous" ] || exit "$status"
+  [ "$status" -ne 0 ] || status=1
+  revert_to_previous "$previous" "the upgrade was interrupted or failed before any migration ran (status $status)."
+}
+
+# Before any migration has run: put the previous image back and start it.
+revert_to_previous() {
+  local previous="$1" reason="$2"
+  close_upgrade_window
+  warn "$reason"
+  warn "returning to the previous image $previous (no migration has run)."
+  env_set TAXDESK_IMAGE "$previous"
+  dc up -d app backup >/dev/null 2>&1 || true
+  if wait_healthy; then
+    phase reverted
+    die "upgrade failed before any migration ran; $previous is running again."
+  fi
+  phase revert-unhealthy
+  die "upgrade failed and the previous image did not become healthy. Run taxdesk doctor."
+}
+
+cmd_upgrade() {
+  local version="" unsigned=0 repository release_repo previous target pinned report backup_id
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --unsigned-test-image) unsigned=1 ;;
+      -*) die "unknown option $1" ;;
+      *) version="$1" ;;
+    esac
+    shift
+  done
+  require_root upgrade
+  require_installed
+  [ -n "$version" ] || die "usage: taxdesk upgrade <version>, e.g. taxdesk upgrade 1.4.0"
+  grep -Eq "$VERSION_PATTERN" <<<"$version" || die "$version is not a release version (X.Y.Z or X.Y.Z-rc.N)."
+  version="${version#v}"
+  case "$(state_get PHASE)" in
+    migration-failed | health-failed | revert-unhealthy)
+      die "the last upgrade stopped at $(state_get PHASE). Run taxdesk rollback (or taxdesk doctor) first."
+      ;;
+  esac
+
+  repository="$(env_get TAXDESK_IMAGE_REPOSITORY)"
+  release_repo="$(env_get TAXDESK_RELEASE_REPO)"
+  previous="$(env_get TAXDESK_IMAGE)"
+  target="$repository:$version"
+
+  step "Verifying the signature of $target"
+  registry_login "$target"
+  pinned="$(verify_image "$target" "$unsigned" "$release_repo" "$version")"
+  [ "$pinned" != "$previous" ] || die "$target is already installed."
+  step "Pulling $pinned"
+  pull_image "$pinned"
+
+  ensure_state_dir
+  rm -f "$UPGRADE_STATE"
+  state_set TARGET_VERSION "$version"
+  state_set TARGET_IMAGE "$pinned"
+  state_set PREVIOUS_IMAGE "$previous"
+  state_set STARTED_AT "$(now_utc)"
+  phase started
+
+  open_upgrade_window "$previous"
+  step "Stopping the app for the upgrade (requests fail until it is back)"
+  dc stop app backup >/dev/null
+
+  step "Pre-upgrade recovery snapshot and encrypted backup"
+  if ! report="$(in_image backup --reason pre-upgrade)"; then
+    close_upgrade_window
+    printf '%s\n' "$report"
+    phase backup-failed
+    dc up -d app backup >/dev/null 2>&1 || true
+    wait_healthy || warn "the app did not become healthy again; run taxdesk doctor."
+    die "the pre-upgrade backup failed, so the upgrade stopped. Nothing was changed."
+  fi
+  printf '%s\n' "$report"
+  backup_id="$(printf '%s' "$report" | json_field id)" || true
+  [ -n "$backup_id" ] || {
+    close_upgrade_window
+    phase backup-failed
+    dc up -d app backup >/dev/null 2>&1 || true
+    wait_healthy || warn "the app did not become healthy again; run taxdesk doctor."
+    die "the pre-upgrade backup failed (it reported no backup id), so the upgrade stopped. Nothing was changed."
+  }
+  state_set BACKUP_ID "$backup_id"
+  phase backed-up
+
+  step "Checking the new release's migrations"
+  env_set TAXDESK_IMAGE "$pinned"
+  if ! dc run --rm -T app node /app/database/migrate.js verify >/dev/null; then
+    revert_to_previous "$previous" "the new image's migration files do not match its manifest."
+  fi
+  if ! dc run --rm -T app node /app/database/migrate.js status >/dev/null; then
+    revert_to_previous "$previous" "the new image could not read the database."
+  fi
+
+  step "Running migrations"
+  close_upgrade_window
+  phase migrating
+  if ! dc run --rm -T app node /app/database/migrate.js up; then
+    phase migration-failed
+    die "a migration failed. The app is stopped so no data is written to a half-migrated database.
+Run: taxdesk rollback   (restores backup $backup_id and $previous)"
+  fi
+  phase migrated
+
+  step "Starting the new release"
+  dc up -d app backup
+  if ! wait_healthy; then
+    phase health-failed
+    die "the new release did not pass /health within ${HEALTH_TIMEOUT}s.
+Run: taxdesk rollback   (restores backup $backup_id and $previous)"
+  fi
+  phase completed
+  record "upgrade complete from=$previous to=$pinned backup=$backup_id"
+  step "Upgraded to $version"
+  info "Pre-upgrade backup: $backup_id (kept on this server and on the backup target)."
+  info "If something is wrong, run: taxdesk rollback"
+}
+
+# --- rollback ------------------------------------------------------------------
+
+confirm() {
+  local expected="$1" given="$2" answer
+  if [ -n "$given" ]; then
+    [ "$given" = "$expected" ] || die "confirmation does not match; nothing was changed."
+    return 0
+  fi
+  read -r -p "Type the domain ($expected) to confirm: " answer || answer=""
+  [ "$answer" = "$expected" ] || die "not confirmed; nothing was changed."
+}
+
+cmd_rollback() {
+  local given="" previous backup_id phase_now domain report
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --confirm)
+        given="${2:-}"
+        shift
+        ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+  require_root rollback
+  require_installed
+  [ -f "$UPGRADE_STATE" ] || die "no upgrade is recorded, so there is nothing to roll back."
+  previous="$(state_get PREVIOUS_IMAGE)"
+  backup_id="$(state_get BACKUP_ID)"
+  phase_now="$(state_get PHASE)"
+  case "$phase_now" in
+    migrating | migration-failed | migrated | health-failed | completed) ;;
+    rolled-back) die "the last upgrade was already rolled back." ;;
+    *) die "the last upgrade stopped at '$phase_now', before any migration; nothing to roll back." ;;
+  esac
+  [ -n "$previous" ] && [ -n "$backup_id" ] || die "the upgrade state is incomplete; see $UPGRADE_STATE."
+  domain="$(env_get TAXDESK_DOMAIN)"
+
+  cat <<EOF
+Rollback of the upgrade to $(state_get TARGET_VERSION):
+  - stops the app,
+  - REPLACES the database with pre-upgrade backup $backup_id
+    (every change made since $(state_get STARTED_AT) is lost),
+  - returns to $previous,
+  - verifies the restored data against the pre-upgrade recovery snapshot.
+EOF
+  confirm "$domain" "$given"
+
+  step "Stopping the app"
+  dc stop app backup >/dev/null
+  phase rolling-back
+  env_set TAXDESK_IMAGE "$previous"
+  pull_image "$previous"
+  step "Restoring backup $backup_id with $previous and verifying it"
+  if ! report="$(in_image restore --backup "$backup_id" --confirm-drop-database)"; then
+    printf '%s\n' "$report"
+    phase rollback-failed
+    die "the restore or its verification failed; the app stays stopped. See docs/guides/backup-and-restore.md."
+  fi
+  printf '%s\n' "$report"
+  step "Starting $previous"
+  dc up -d app backup
+  wait_healthy || {
+    phase rollback-failed
+    die "the previous release did not become healthy; run taxdesk doctor."
+  }
+  phase rolled-back
+  record "rollback complete to=$previous backup=$backup_id"
+  step "Rolled back to $previous; restore-verify passed"
+}
+
+# --- restore -------------------------------------------------------------------
+
+cmd_restore() {
+  local given="" backup="" object="" args=() report domain key secret
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --backup)
+        backup="${2:-}"
+        shift
+        ;;
+      --object)
+        object="${2:-}"
+        shift
+        ;;
+      --confirm)
+        given="${2:-}"
+        shift
+        ;;
+      *) die "unknown option $1" ;;
+    esac
+    shift
+  done
+  require_root restore
+  require_installed
+  if [ -n "$backup" ]; then
+    args=(--backup "$backup")
+  elif [ -n "$object" ]; then
+    args=(--object "$object")
+  else
+    die "usage: taxdesk restore --backup <id> | --object <manifest key on the target>"
+  fi
+  domain="$(env_get TAXDESK_DOMAIN)"
+  info "This REPLACES the database of $domain with the backup, then runs restore-verify."
+  confirm "$domain" "$given"
+  if [ -n "$object" ] && [ -z "${BACKUP_RESTORE_ACCESS_KEY_ID:-}" ]; then
+    info "The install's own credential can only upload. Enter a read credential for the bucket"
+    info "from the offline key store (Enter twice to try the install credential)."
+    read -r -p "Read access key id: " key || key=""
+    read -r -s -p "Read secret access key (not shown): " secret || secret=""
+    printf '\n'
+    export BACKUP_RESTORE_ACCESS_KEY_ID="$key" BACKUP_RESTORE_SECRET_ACCESS_KEY="$secret"
+  fi
+  step "Stopping the app"
+  dc stop app backup >/dev/null 2>&1 || true
+  step "Restoring"
+  if ! report="$(dc run --rm -T -e BACKUP_RESTORE_ACCESS_KEY_ID -e BACKUP_RESTORE_SECRET_ACCESS_KEY \
+    backup node "$IN_IMAGE_CLI" restore "${args[@]}" --confirm-drop-database)"; then
+    printf '%s\n' "$report"
+    die "the restore or its verification failed; the app stays stopped."
+  fi
+  printf '%s\n' "$report"
+  dc up -d
+  wait_healthy || die "the app did not become healthy after the restore; run taxdesk doctor."
+  record "restore complete ${args[*]}"
+  step "Restored; restore-verify passed"
+}
+
+cmd_backups() {
+  local key secret
+  require_root backups
+  require_installed
+  if [ -z "${BACKUP_RESTORE_ACCESS_KEY_ID:-}" ]; then
+    read -r -p "Read access key id (Enter to use the install credential): " key || key=""
+    if [ -n "$key" ]; then
+      read -r -s -p "Read secret access key (not shown): " secret || secret=""
+      printf '\n'
+      export BACKUP_RESTORE_ACCESS_KEY_ID="$key" BACKUP_RESTORE_SECRET_ACCESS_KEY="$secret"
+    fi
+  fi
+  dc run --rm -T -e BACKUP_RESTORE_ACCESS_KEY_ID -e BACKUP_RESTORE_SECRET_ACCESS_KEY \
+    backup node "$IN_IMAGE_CLI" list-backups
+}
+
+cmd_version() {
+  require_installed
+  info "configured image: $(env_get TAXDESK_IMAGE)"
+  printf 'running release: '
+  dc exec -T app node "$IN_IMAGE_CLI" version 2>/dev/null || printf 'not running\n'
+  if [ -f "$UPGRADE_STATE" ]; then
+    info "last upgrade: $(state_get TARGET_VERSION) ($(state_get PHASE), $(state_get UPDATED_AT))"
+  fi
+}
+
+main() {
+  local command="${1:-}"
+  [ $# -eq 0 ] || shift
+  case "$command" in
+    install) cmd_install "$@" ;;
+    doctor) cmd_doctor "$@" ;;
+    backup) cmd_backup "$@" ;;
+    upgrade) cmd_upgrade "$@" ;;
+    rollback) cmd_rollback "$@" ;;
+    restore) cmd_restore "$@" ;;
+    backups) cmd_backups "$@" ;;
+    check-target)
+      require_installed
+      in_image check-target
+      ;;
+    alert-test)
+      require_installed
+      in_image alert-test
+      ;;
+    logs)
+      require_installed
+      dc logs --tail 200 "$@"
+      ;;
+    version) cmd_version ;;
+    help | -h | --help) usage ;;
+    "")
+      usage
+      exit 2
+      ;;
+    *)
+      usage >&2
+      die "unknown command $command"
+      ;;
+  esac
+}
+
+main "$@"

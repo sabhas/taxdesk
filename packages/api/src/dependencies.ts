@@ -1,4 +1,4 @@
-import { createSqlExecutor, type SqlExecutor, type SqlExecutorOptions } from '@taxdesk/database';
+import type { SqlExecutor } from '@taxdesk/database';
 import { createSecretCipher, type SecretCipher } from './crypto/cipher.js';
 import { createPasswordHasher, type PasswordHasher } from './crypto/password.js';
 import { createTokenHasher, type TokenHasher } from './crypto/token.js';
@@ -36,7 +36,7 @@ import { createStorageProviderFromConfig } from './storage/provider-factory.js';
 import { DOCUMENT_LIMITS, STORAGE_CALLBACK_PATH } from '@taxdesk/shared';
 import { createPostgresRepositories, createPostgresUnitOfWork } from './repositories/postgres.js';
 import type { Repositories, UnitOfWork } from './repositories/ports.js';
-import { resolveAuthConfig, type ApiBindings, type AuthRuntimeConfig } from './config.js';
+import type { ApiBindings, AuthRuntimeConfig } from './config.js';
 
 export interface AppDependencies {
   readonly repositories: Repositories;
@@ -308,41 +308,12 @@ export function buildDependencies(options: BuildDependenciesOptions): AppDepende
 }
 
 /**
- * Client options for the Worker's Hyperdrive connection, in every environment.
- *
- * The client must not negotiate TLS itself. The Worker reaches Hyperdrive over
- * Cloudflare's internal network, and Hyperdrive does not answer a client TLS
- * handshake: with `ssl: 'require'` every connection hangs until the 30-second
- * connect timeout, so every database-backed request fails with 500 (observed on
- * staging, 2026-11-17). TLS to the managed database is enforced on the
- * Hyperdrive origin connection (`sslmode=require` in its configuration) and
- * verified against the live session by `pnpm ci:db-posture`. Under
- * `wrangler dev` the binding is a local proxy to a developer Postgres.
+ * The dependency factory used when none is supplied. The Node server always
+ * supplies one over its shared pool (`node/database.ts`); without it there is
+ * no database, so database-backed routes answer 503 rather than guessing a
+ * connection.
  */
-export const HYPERDRIVE_EXECUTOR_OPTIONS = {
-  requireTls: false,
-} as const satisfies SqlExecutorOptions;
-
-/** Default production dependency factory for a Worker request. */
-export async function createDefaultDependencies(
-  env: ApiBindings,
-  clock: () => Date = () => new Date(),
-): Promise<AppDependencies> {
-  const connectionString = env.HYPERDRIVE?.connectionString;
-  if (connectionString === undefined || connectionString.length === 0) {
-    throw new DependencyConfigurationError('The database binding is not configured.');
-  }
-  const executor = createSqlExecutor(connectionString, HYPERDRIVE_EXECUTOR_OPTIONS);
-  try {
-    return buildDependencies({
-      executor,
-      authConfig: resolveAuthConfig(env),
-      clock,
-    });
-  } catch (error) {
-    await executor.close();
-    throw error;
-  }
-}
+export const missingDatabaseFactory: DependencyFactory = () =>
+  Promise.reject(new DependencyConfigurationError('The database is not configured.'));
 
 export type DependencyFactory = (env: ApiBindings) => Promise<AppDependencies>;

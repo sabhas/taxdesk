@@ -1,5 +1,5 @@
-import type { PlatformPostureEvidence } from './contracts.js';
-import { evaluatePlatformPosture } from './posture.js';
+import { evaluateInstallConfig } from './config-posture.js';
+import { evaluateDatabasePosture } from './database-posture.js';
 import { scanText } from './secret-scan.js';
 import { evaluateWorkflowPolicy } from './workflow-policy.js';
 
@@ -13,43 +13,6 @@ export interface GateSelfTestResult {
   readonly ok: boolean;
   readonly cases: readonly GateSelfTestCase[];
   readonly failed: readonly string[];
-}
-
-function validEvidence(): PlatformPostureEvidence {
-  return {
-    schemaVersion: 1,
-    environment: 'staging',
-    recordedAt: '2026-11-04T11:00:00Z',
-    recordedBy: 'CI selftest',
-    databaseProvider: 'managed-postgres',
-    database: {
-      connectionUsesTls: true,
-      tlsEnforcedByApplication: true,
-      roleIsLeastPrivilege: true,
-      roleIsDatabaseOwner: false,
-    },
-    pointInTimeRecovery: {
-      enabled: true,
-      retentionDays: 7,
-      verifiedAt: '2026-11-03T11:00:00Z',
-      method: 'provider-console',
-    },
-    independentExports: {
-      enabled: true,
-      provider: 'independent-object-store',
-      storedOutsideDatabaseProvider: true,
-      encrypted: true,
-      cadenceHours: 24,
-      lastSuccessAt: '2026-11-04T10:00:00Z',
-      retentionDays: 30,
-    },
-    alerting: {
-      configured: true,
-      channel: 'operations-issue-queue',
-      testedAt: '2026-11-03T11:00:00Z',
-      testFailureAlerted: true,
-    },
-  };
 }
 
 /**
@@ -77,25 +40,66 @@ export function runGateSelfTest(): GateSelfTestResult {
   ].join('\n');
   const workflowRejected = evaluateWorkflowPolicy('unsafe.yml', badWorkflow).length > 0;
 
-  const valid = validEvidence();
-  const failingEvidence: PlatformPostureEvidence = {
-    ...valid,
-    pointInTimeRecovery: { ...valid.pointInTimeRecovery, enabled: false },
-    independentExports: {
-      ...valid.independentExports,
-      storedOutsideDatabaseProvider: false,
-      lastSuccessAt: '2026-10-01T00:00:00Z',
+  // A workflow that would connect to an install with a server credential.
+  const serverWorkflow = [
+    'name: Push to firm',
+    'on:',
+    '  push:',
+    '    tags: [v*]',
+    'permissions:',
+    '  contents: read',
+    'jobs:',
+    '  push:',
+    '    environment: production',
+    '    runs-on: ubuntu-latest',
+    '    steps:',
+    '      - run: ssh deploy@firm.example.test taxdesk upgrade 1.0.0',
+    '        env:',
+    '          KEY: ${{ secrets.FIRM_SSH_KEY }}',
+    '',
+  ].join('\n');
+  const serverAccessRejected = evaluateWorkflowPolicy('push.yml', serverWorkflow).some(
+    (violation) =>
+      violation.ruleId === 'SERVER_ACCESS_FORBIDDEN' ||
+      violation.ruleId === 'SERVER_SECRET_FORBIDDEN',
+  );
+
+  // An install stack that publishes PostgreSQL and runs an unpinned image.
+  const unsafeStack = evaluateInstallConfig({
+    composeYaml: [
+      'services:',
+      '  app:',
+      '    image: ghcr.io/vendor/taxdesk:latest',
+      '  postgres:',
+      '    image: postgres',
+      "    ports: ['5432:5432']",
+      '',
+    ].join('\n'),
+    envExample: 'POSTGRES_PASSWORD=hunter2hunter2\n',
+    caddyfile: '',
+  });
+  const unsafeStackRejected = !unsafeStack.ok;
+
+  // A database session over plaintext as a superuser that owns the database.
+  const databasePostureRejected = !evaluateDatabasePosture(
+    {
+      tls_in_use: false,
+      rolsuper: true,
+      rolcreatedb: true,
+      rolcreaterole: true,
+      rolreplication: true,
+      rolbypassrls: true,
+      owns_database: true,
     },
-    alerting: { ...valid.alerting, testFailureAlerted: false },
-  };
-  const postureRejected = !evaluatePlatformPosture(failingEvidence, {
-    now: new Date('2026-11-04T12:00:00Z'),
-  }).ok;
+    'postgres://selftest@db.example.test/taxdesk?sslmode=disable',
+  ).ok;
 
   const cases: GateSelfTestCase[] = [
     { id: 'SECRET_PATTERN_REJECTED', rejected: secretRejected },
     { id: 'UNSAFE_WORKFLOW_REJECTED', rejected: workflowRejected },
-    { id: 'FAILING_POSTURE_REJECTED', rejected: postureRejected },
+    { id: 'SERVER_ACCESS_WORKFLOW_REJECTED', rejected: serverAccessRejected },
+    { id: 'UNSAFE_INSTALL_STACK_REJECTED', rejected: unsafeStackRejected },
+    { id: 'FAILING_DATABASE_POSTURE_REJECTED', rejected: databasePostureRejected },
   ];
   const failed = cases.filter((entry) => !entry.rejected).map((entry) => entry.id);
   return { check: 'gate-selftest', ok: failed.length === 0, cases, failed };
