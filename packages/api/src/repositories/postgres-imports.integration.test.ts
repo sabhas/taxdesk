@@ -15,6 +15,7 @@ import { BootstrapService } from '../domain/auth/bootstrap-service.js';
 import type { Actor } from '../domain/auth/types.js';
 import type { Repositories } from './ports.js';
 import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
+import { applicationRoleConnectionString } from '../testing/database-roles.js';
 
 /**
  * Epic 7 import batches and migration 0010 against PostgreSQL: the commit in
@@ -105,8 +106,13 @@ describeWithDatabase('data import against PostgreSQL', () => {
     await migrations.close();
 
     clockNow = new Date('2026-07-01T00:00:00.000Z');
-    executor = createSqlExecutor(connectionString, {
-      requireTls: !/[?&]sslmode=disable/u.test(connectionString),
+    // TD-015: migrated as the owner above; the API runs as the application role.
+    const applicationConnectionString = await applicationRoleConnectionString(
+      baseConnectionString!,
+      SCHEMA,
+    );
+    executor = createSqlExecutor(applicationConnectionString, {
+      requireTls: !/[?&]sslmode=disable/u.test(applicationConnectionString),
       maxConnections: 4,
     });
     const key = bytesToBase64Url(new Uint8Array(32).fill(5));
@@ -210,7 +216,9 @@ describeWithDatabase('data import against PostgreSQL', () => {
 
     // Fail the second chunk after it wrote records: the whole chunk must roll back.
     const key = idempotencyKey();
-    await executor.query(
+    // Fault injection is DDL, so the owner adds it; the API runs as the app role.
+    const fixtures = createPostgresExecutor(withSchema(baseConnectionString!));
+    await fixtures.execute(
       `CREATE OR REPLACE FUNCTION ${SCHEMA}.fail_row_150() RETURNS trigger LANGUAGE plpgsql AS $$
        BEGIN
          IF NEW.row_number = 150 AND NEW.outcome IS NOT NULL THEN
@@ -219,7 +227,7 @@ describeWithDatabase('data import against PostgreSQL', () => {
          RETURN NEW;
        END; $$`,
     );
-    await executor.query(
+    await fixtures.execute(
       `CREATE TRIGGER fail_row_150 BEFORE UPDATE ON ${SCHEMA}.import_batch_rows
        FOR EACH ROW EXECUTE FUNCTION ${SCHEMA}.fail_row_150()`,
     );
@@ -234,7 +242,8 @@ describeWithDatabase('data import against PostgreSQL', () => {
         requestId: 'imp-db-commit-1',
       }),
     ).rejects.toThrow();
-    await executor.query(`DROP TRIGGER fail_row_150 ON ${SCHEMA}.import_batch_rows`);
+    await fixtures.execute(`DROP TRIGGER fail_row_150 ON ${SCHEMA}.import_batch_rows`);
+    await fixtures.close();
 
     const midway = await service().getBatch(owner, batch.id);
     expect(midway.status).toBe('committing');

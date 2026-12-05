@@ -44,7 +44,10 @@
             Every install runs the same versioned image under one Compose project. The bundle
             lives in <code>deploy/</code> and is unpacked to <code>/opt/taxdesk</code> on the
             server. Its settings are in one file, <code>/opt/taxdesk/taxdesk.env</code>, owned by
-            root with mode 600; <code>deploy/taxdesk.env.example</code> lists every variable.
+            root with mode 600; <code>deploy/taxdesk.env.example</code> lists every variable. No
+            container loads that file: <code>compose.yml</code> hands each container only the
+            settings it uses, so the web-facing app never holds the backup, email, webhook or
+            registry credentials.
           </p>
           <div class="table-wrap">
             <table>
@@ -60,7 +63,9 @@
                   <td>
                     The TaxDesk image (<code>TAXDESK_IMAGE</code>): API, web app and staff help on
                     port 8787, as the non-root <code>node</code> user. It also holds the migration
-                    runner and the operator tools.
+                    runner and the operator tools. It signs in to the database as
+                    <code>taxdesk_app</code>, which can read and write rows but cannot change the
+                    schema, switch off a protection trigger, or read the migration record.
                   </td>
                 </tr>
                 <tr>
@@ -84,7 +89,17 @@
                   <td>
                     Runs the daily encrypted backup to the firm's bucket and, every hour, the
                     <code>doctor</code> checks with alerts. Its state (latest backup record, local
-                    copies, alert history) is in the <code>taxdesk-state</code> volume.
+                    copies, alert history) is in the <code>taxdesk-state</code> volume. It signs in
+                    as <code>taxdesk_backup</code>, which can read everything and write nothing.
+                  </td>
+                </tr>
+                <tr>
+                  <td><code>migrate</code>, <code>restore</code></td>
+                  <td>
+                    One-off tools that <code>taxdesk</code> runs when needed; <code>up</code> never
+                    starts them. They are the only containers that sign in as <code>taxdesk</code>,
+                    the database owner: <code>migrate</code> for migrations, the first administrator
+                    and administrator recovery, <code>restore</code> for restores and rollbacks.
                   </td>
                 </tr>
               </tbody>
@@ -109,15 +124,16 @@
 alias dc='docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml'
 dc pull
 dc up -d postgres
-dc run --rm app node /app/database/migrate.js up       # forward-only migrations
-dc run --rm app node /app/database/migrate.js status
+dc run --rm migrate node /app/database/migrate.js up       # forward-only migrations, as the owner
+dc run --rm migrate node /app/database/migrate.js status
+# then apply database-roles.sql (sudo taxdesk install or upgrade does this for you)
 dc up -d
 curl -fsS https://&lt;TAXDESK_DOMAIN&gt;/health
 dc run --rm app node /app/platform/taxdesk.js version  # release in the image</code></pre>
           <p>
             The first administrator is created with
-            <code>dc run --rm app node /app/api/cli/bootstrap.js</code>, and lockouts are fixed
-            with <code>/app/api/cli/recover.js</code>. Run <code>dc logs app</code> to read the
+            <code>dc run --rm migrate node /app/api/cli/bootstrap.js</code>, and lockouts are fixed
+            with <code>/app/api/cli/recover.js</code> in the same <code>migrate</code> tool. Run <code>dc logs app</code> to read the
             structured request log. Never paste the env file anywhere: it holds every key.
           </p>
 
@@ -150,24 +166,28 @@ dc run --rm app node /app/platform/taxdesk.js version  # release in the image</c
                   <td>
                     Asks for the domain, edge mode, backup bucket, pull token, OneDrive and
                     Turnstile keys and the alert channel (secrets are not shown as you type),
-                    generates every encryption key, writes the root-only env file, starts the stack,
-                    runs the migrations and <code>auth:bootstrap</code>, takes the first backup and
-                    prints the first administrator invitation.
+                    generates every encryption key and database password, writes the root-only env
+                    file, starts the stack, runs the migrations, sets up the app and backup database
+                    roles, runs <code>auth:bootstrap</code>, takes the first backup and prints the
+                    first administrator invitation.
                   </td>
                 </tr>
                 <tr>
                   <td><code>sudo taxdesk doctor</code></td>
                   <td>
                     Version, configuration, migration status, disk space, certificate expiry, last
-                    backup and running services. Any <code>FAIL</code> line makes it exit 1.
+                    backup and running services, then the app's own check:
+                    <code>APP_CONFIGURATION</code>, <code>APP_SECRETS</code> (the app holds no other
+                    service's secret) and <code>APP_DATABASE_ROLE</code> (the app's database role is
+                    not a superuser and owns nothing). Any <code>FAIL</code> line makes it exit 1.
                   </td>
                 </tr>
                 <tr>
                   <td><code>sudo taxdesk upgrade 1.5.0</code></td>
                   <td>
                     Refuses an image whose cosign signature does not verify; stops the app and takes
-                    an encrypted pre-upgrade backup (stops if that fails); runs the migrations in a
-                    one-off container; starts the new release and waits for <code>/health</code>. If
+                    an encrypted pre-upgrade backup (stops if that fails); runs the migrations in the
+                    one-off <code>migrate</code> tool; starts the new release and waits for <code>/health</code>. If
                     it fails or is interrupted before any migration, it returns to the previous image by
                     itself.
                   </td>
@@ -176,8 +196,9 @@ dc run --rm app node /app/platform/taxdesk.js version  # release in the image</c
                   <td><code>sudo taxdesk rollback</code></td>
                   <td>
                     After you type the domain: restores the pre-upgrade backup and the previous
-                    image, and checks the result with <code>restore-verify</code>. Changes made
-                    since the upgrade started are lost.
+                    image, checks the result with <code>restore-verify</code>, and sets up the app
+                    and backup database roles again before starting the app. Changes made since the
+                    upgrade started are lost.
                   </td>
                 </tr>
                 <tr>
@@ -327,7 +348,12 @@ dc run --rm app node /app/platform/taxdesk.js version  # release in the image</c
                   <td>
                     Run <code>taxdesk rollback</code>: it restores the pre-upgrade backup and the
                     previous image after you confirm. Migrations are forward-only, so a fix after
-                    that is a new release.
+                    that is a new release. Rolling back to a release made before TD-015 ends with a
+                    warning: that release still runs on its own database role, but
+                    <code>doctor</code> shows <code>CONFIGURATION</code> and
+                    <code>APP_CHECKS</code> failing and a daily <code>CONFIGURATION</code> alert
+                    arrives until you upgrade again
+                    (<code>docs/guides/install-and-upgrade.md</code>).
                   </td>
                 </tr>
                 <tr>

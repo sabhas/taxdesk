@@ -70,7 +70,7 @@ window.TAXDESK_UAT = [
         id: 'TD-009',
         title: 'Container image and install stack',
         cases: [
-          ['The install stack starts and serves /health', 'operator', 'pos', 'Server with Docker; /opt/taxdesk bundle and env file in place', ['docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d postgres', 'docker compose … run --rm app node /app/database/migrate.js up', 'docker compose … up -d', 'curl -i https://<domain>/health'], '200 with environment and the image release version; Content-Security-Policy, X-Frame-Options DENY, X-Content-Type-Options nosniff and Referrer-Policy no-referrer present; no Server header'],
+          ['The install stack starts and serves /health', 'operator', 'pos', 'Server with Docker; /opt/taxdesk bundle and env file in place', ['docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d postgres', 'docker compose … run --rm migrate node /app/database/migrate.js up', 'Apply database-roles.sql (or run sudo taxdesk install, which does both)', 'docker compose … up -d', 'curl -i https://<domain>/health'], '200 with environment and the image release version; Content-Security-Policy, X-Frame-Options DENY, X-Content-Type-Options nosniff and Referrer-Policy no-referrer present; no Server header'],
           ['PostgreSQL is not reachable from outside', 'operator', 'neg', 'Install stack running', ['From another machine, try to connect to port 5432 on the server', 'Run docker compose … port postgres 5432'], 'The connection is refused and no port is published; the data is in the postgres-data volume'],
           ['A forged client address does not reach the app', 'operator', 'neg', 'Install stack running', ['Send 16 failed sign-ins with a different username and a different forged X-Forwarded-For and X-TaxDesk-Client-IP each time'], 'The network throttle still applies (a Turnstile check is required) because Caddy replaces the forged values with the real address'],
           ['The app runs as a non-root user', 'operator', 'pos', 'Install stack running', ['docker compose … exec app id -u'], 'Prints 1000 (the node user), not 0'],
@@ -132,6 +132,19 @@ window.TAXDESK_UAT = [
           ['Install config is checked in CI', 'operator', 'pos', '—', ['pnpm ci:config-posture'], 'Every check passes: PostgreSQL unpublished and internal, hardened app containers, pinned images, env example documented and placeholder-only, one client-IP header'],
           ['A published database port fails CI', 'operator', 'neg', 'A branch that adds ports: [5432:5432] to postgres in deploy/compose.yml', ['pnpm ci:config-posture'], 'Fails with POSTGRES_NO_PUBLISHED_PORT'],
           ['No Cloudflare hosting is left', 'operator', 'pos', '—', ['git ls-files | grep -E "wrangler|functions/|_headers"', 'ls .github/workflows'], 'Nothing matches; only ci.yml and release.yml remain'],
+        ],
+      },
+      {
+        id: 'TD-015',
+        title: 'Least privilege on installs',
+        cases: [
+          ['The app holds only its own secrets', 'operator', 'pos', 'Installed server', ['sudo docker compose -p taxdesk --env-file /opt/taxdesk/taxdesk.env -f /opt/taxdesk/compose.yml exec app env | cut -d= -f1 | sort'], 'Only names: no BACKUP_*, SMTP_*, ALERT_*, TAXDESK_REGISTRY_* or POSTGRES_PASSWORD; no value is printed'],
+          ['Doctor checks the app role and secrets', 'operator', 'pos', 'Installed server', ['sudo taxdesk doctor'], 'APP_CONFIGURATION, APP_SECRETS and APP_DATABASE_ROLE read OK'],
+          ['The app cannot switch off a protection trigger', 'operator', 'neg', 'Installed server', ['sudo docker compose … exec postgres psql -U taxdesk_app -h 127.0.0.1 -d taxdesk (password APP_DATABASE_PASSWORD from the env file)', 'ALTER TABLE audit_events DISABLE TRIGGER audit_events_append_only;', 'TRUNCATE audit_events;'], '"must be owner of table audit_events" and "permission denied"; nothing changes'],
+          ['An app given another service\'s secret fails CI', 'operator', 'neg', 'A branch that adds SMTP_PASSWORD: ${SMTP_PASSWORD:-} to the app service in deploy/compose.yml', ['pnpm ci:config-posture'], 'Fails with SERVICE_SECRETS_SCOPED naming app: SMTP_PASSWORD'],
+          ['An install made before TD-015 is upgraded in place', 'operator', 'pos', 'An install on a release before TD-015; the new bundle provisioned', ['sudo taxdesk doctor', 'sudo taxdesk upgrade <version>', 'sudo taxdesk doctor'], 'The first doctor asks for the upgrade; the upgrade adds APP_DATABASE_PASSWORD and BACKUP_DATABASE_PASSWORD (no other value changes) and finishes healthy; the second doctor is green'],
+          ['Rolling back the TD-015 upgrade keeps the app on its own role', 'operator', 'neg', 'A disposable install just upgraded from a release before TD-015', ['sudo taxdesk rollback', 'Type the domain', 'sudo taxdesk doctor'], 'The rollback ends with a warning that the release predates TD-015; the app is healthy and still signs in as taxdesk_app; doctor shows CONFIGURATION and APP_CHECKS failing with that explanation, and a CONFIGURATION alert arrives; upgrading again turns doctor green'],
+          ['A restore keeps the app on its own role', 'operator', 'pos', 'A disposable install with a backup', ['sudo taxdesk restore --backup <id>', 'sudo taxdesk doctor'], 'restore-verify passes, the app starts, and APP_DATABASE_ROLE reads OK'],
         ],
       },
     ],

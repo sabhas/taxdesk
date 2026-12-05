@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { parseEnvFile } from './settings.js';
+import type { DatabasePostureReport } from '../database-posture.js';
+import { evaluateDatabasePosture, type DatabasePrivilegeRow } from '../database-posture.js';
+import { settingsFor, parseEnvFile } from './settings.js';
+import { INSTALL_ENV } from './test-support.js';
 import {
   releaseVersion,
   runInstallCli,
@@ -123,6 +126,8 @@ describe('installer commands', () => {
       'MFA_ENCRYPTION_KEY',
       'BACKUP_ENCRYPTION_KEY',
       'POSTGRES_PASSWORD',
+      'APP_DATABASE_PASSWORD',
+      'BACKUP_DATABASE_PASSWORD',
       'TAXDESK_REGISTRY_TOKEN',
       'BACKUP_S3_SECRET_ACCESS_KEY',
       'TURNSTILE_SECRET_KEY',
@@ -167,5 +172,106 @@ describe('installer commands', () => {
     });
     expect(code).toBe(1);
     expect(out.join('\n')).not.toContain('very-secret-value');
+  });
+});
+
+describe('app-check (TD-015)', () => {
+  const APP_URL =
+    'postgres://taxdesk_app:app-db-password-value@postgres:5432/taxdesk?sslmode=disable';
+  /** Exactly what deploy/compose.yml gives the app container. */
+  const APP_ENV: Record<string, string> = {
+    ...Object.fromEntries(
+      settingsFor('app')
+        .map((spec) => [spec.name, INSTALL_ENV[spec.name]] as const)
+        .filter((entry): entry is readonly [string, string] => entry[1] !== undefined),
+    ),
+    DATABASE_URL: APP_URL,
+    DATABASE_TLS: 'disable',
+  };
+
+  function posture(overrides: Partial<DatabasePrivilegeRow> = {}): DatabasePostureReport {
+    return evaluateDatabasePosture(
+      {
+        tls_in_use: false,
+        rolsuper: false,
+        rolcreatedb: false,
+        rolcreaterole: false,
+        rolreplication: false,
+        rolbypassrls: false,
+        owns_database: false,
+        owns_objects: false,
+        ...overrides,
+      },
+      APP_URL,
+    );
+  }
+
+  function run(env: Record<string, string>, read: () => Promise<DatabasePostureReport>) {
+    const out: string[] = [];
+    const seen: string[] = [];
+    const deps: InstallCliDependencies = {
+      env,
+      stdout: (line) => out.push(line),
+      stderr: (line) => out.push(line),
+      services: () =>
+        ({
+          databasePosture: (url: string) => {
+            seen.push(url);
+            return read();
+          },
+        }) as unknown as InstallServices,
+    };
+    return { result: runInstallCli(['app-check'], deps), out, seen };
+  }
+
+  it('passes for the app container an install starts', async () => {
+    const { result, out, seen } = run(APP_ENV, () => Promise.resolve(posture()));
+    await expect(result).resolves.toBe(0);
+    expect(seen).toEqual([APP_URL]);
+    expect(out.map((line) => line.slice(0, 24).trim())).toEqual([
+      'OK    APP_CONFIGURATION',
+      'OK    APP_SECRETS',
+      'OK    APP_DATABASE_ROLE',
+    ]);
+    expect(out.join('\n')).not.toContain('app-db-password-value');
+  });
+
+  it.each([
+    ['superuser', { rolsuper: true }],
+    ['database owner', { owns_database: true }],
+    ['owner of the tables', { owns_objects: true }],
+  ] as const)('fails when the app signs in as a %s', async (_name, override) => {
+    const { result, out } = run(APP_ENV, () => Promise.resolve(posture(override)));
+    await expect(result).resolves.toBe(1);
+    expect(out.find((line) => line.includes('APP_DATABASE_ROLE'))).toMatch(/^FAIL/u);
+  });
+
+  it.each([
+    'BACKUP_ENCRYPTION_KEY',
+    'BACKUP_S3_SECRET_ACCESS_KEY',
+    'SMTP_PASSWORD',
+    'ALERT_WEBHOOK_URL',
+    'TAXDESK_REGISTRY_TOKEN',
+    'POSTGRES_PASSWORD',
+  ])('fails, naming it but not its value, when the app holds %s', async (name) => {
+    const { result, out } = run({ ...APP_ENV, [name]: 'leaked-secret-value' }, () =>
+      Promise.resolve(posture()),
+    );
+    await expect(result).resolves.toBe(1);
+    const line = out.find((entry) => entry.includes('APP_SECRETS')) ?? '';
+    expect(line).toMatch(/^FAIL/u);
+    expect(line).toContain(name);
+    expect(out.join('\n')).not.toContain('leaked-secret-value');
+  });
+
+  it('fails when the database does not answer or the app settings are wrong', async () => {
+    const down = run(APP_ENV, () => Promise.reject(new Error('connect ECONNREFUSED')));
+    await expect(down.result).resolves.toBe(1);
+    expect(down.out.find((line) => line.includes('APP_DATABASE_ROLE'))).toMatch(/^FAIL/u);
+    const bad = run({ ...APP_ENV, MFA_ENCRYPTION_KEY: 'short' }, () => Promise.resolve(posture()));
+    await expect(bad.result).resolves.toBe(1);
+    expect(bad.out.find((line) => line.includes('APP_CONFIGURATION'))).toMatch(
+      /^FAIL.*MFA_ENCRYPTION_KEY/u,
+    );
   });
 });

@@ -18,6 +18,12 @@
 # secrets are read with `read -s` and reach containers through the environment
 # of one command, never through command-line arguments.
 #
+# Least privilege (TD-015): no container loads taxdesk.env. compose.yml gives
+# each one its own settings, the app and the backup service sign in to
+# PostgreSQL with their own roles, and only the one-off `migrate` and
+# `restore` tools use the owner. This script applies database-roles.sql
+# through the postgres container after every migration run and every restore.
+#
 # Environment (operators normally set none of these):
 #   TAXDESK_HOME        bundle and env file directory (default /opt/taxdesk)
 #   TAXDESK_PROJECT     Compose project name (default taxdesk)
@@ -34,6 +40,12 @@ umask 077
 TAXDESK_HOME="${TAXDESK_HOME:-/opt/taxdesk}"
 ENV_FILE="$TAXDESK_HOME/taxdesk.env"
 COMPOSE_FILE="$TAXDESK_HOME/compose.yml"
+ROLES_SQL="$TAXDESK_HOME/database-roles.sql"
+# Role names in compose.yml's DATABASE_URL values.
+APP_ROLE="taxdesk_app"
+BACKUP_ROLE="taxdesk_backup"
+# Generated settings an install made before TD-015 does not have yet.
+ROLE_PASSWORD_SETTINGS="APP_DATABASE_PASSWORD BACKUP_DATABASE_PASSWORD"
 STATE_DIR="$TAXDESK_HOME/state"
 UPGRADE_STATE="$STATE_DIR/upgrade.state"
 HISTORY="$STATE_DIR/history.log"
@@ -42,7 +54,6 @@ COSIGN="${TAXDESK_COSIGN:-cosign}"
 HEALTH_TIMEOUT="${TAXDESK_HEALTH_TIMEOUT:-180}"
 OIDC_ISSUER="https://token.actions.githubusercontent.com"
 IN_IMAGE_CLI="/app/platform/taxdesk.js"
-export TAXDESK_ENV_FILE="$ENV_FILE"
 
 # --- output --------------------------------------------------------------------
 
@@ -68,9 +79,26 @@ require_root() {
   fi
 }
 
+# require_installed [--add-role-passwords | --role-passwords-later]: the env
+# file and bundle exist. An install made before TD-015 lacks the database role
+# passwords. Rollback and restore add them at once; upgrade adds them itself
+# once the release signature has verified, so a refused upgrade changes
+# nothing; every other command asks for an upgrade.
 require_installed() {
+  local name
   [ -f "$ENV_FILE" ] || die "no install found: $ENV_FILE does not exist. Run taxdesk install first."
   [ -f "$COMPOSE_FILE" ] || die "$COMPOSE_FILE is missing; unpack the release bundle into $TAXDESK_HOME."
+  case "${1:-}" in
+    --add-role-passwords)
+      add_role_passwords
+      return 0
+      ;;
+    --role-passwords-later) return 0 ;;
+  esac
+  for name in $ROLE_PASSWORD_SETTINGS; do
+    [ -n "$(env_get "$name")" ] ||
+      die "$name is not set: this install predates separate database roles (TD-015). Run: sudo taxdesk upgrade <version>"
+  done
 }
 
 # --- env file ------------------------------------------------------------------
@@ -102,6 +130,24 @@ env_set() {
   fi
   chmod 600 "$tmp"
   mv "$tmp" "$ENV_FILE"
+}
+
+# Adds a generated database role password that is missing, leaving every other
+# setting as it is (TD-015: the upgrade of an install made before the split).
+add_role_passwords() {
+  local name added=0
+  for name in $ROLE_PASSWORD_SETTINGS; do
+    if [ -z "$(env_get "$name")" ]; then
+      # 32 random bytes as 64 hexadecimal characters, like the installer.
+      env_set "$name" "$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')"
+      record "env added $name"
+      added=1
+    fi
+  done
+  if [ "$added" = "1" ]; then
+    info "Added the database role passwords to $ENV_FILE (TD-015); no other setting changed."
+    info "Copy the env file to the offline key store again."
+  fi
 }
 
 # --- state ---------------------------------------------------------------------
@@ -150,9 +196,37 @@ dc() {
   docker compose -p "$PROJECT" --env-file "$ENV_FILE" "${files[@]}" "$@"
 }
 
-# Runs the in-image CLI in a one-off `backup` container (state volume, egress).
+# Runs the in-image CLI in a one-off `backup` container (state volume, egress,
+# the backup role).
 in_image() {
   dc run --rm -T backup node "$IN_IMAGE_CLI" "$@"
+}
+
+# Migrations, auth:bootstrap and auth:recover: the one-off `migrate` tool, the
+# only container besides `restore` that signs in as the database owner.
+in_migrate() {
+  dc run --rm -T migrate "$@"
+}
+
+# Applies database-roles.sql as the owner through the postgres container, so it
+# works with any TaxDesk image, including an older one after a rollback. The
+# role passwords go on psql's standard input, never on a command line.
+apply_database_roles() {
+  local app_password backup_password
+  [ -f "$ROLES_SQL" ] || die "$ROLES_SQL is missing; unpack the release bundle into $TAXDESK_HOME."
+  app_password="$(env_get APP_DATABASE_PASSWORD)"
+  backup_password="$(env_get BACKUP_DATABASE_PASSWORD)"
+  [[ "$app_password" =~ ^[0-9a-f]{64}$ ]] && [[ "$backup_password" =~ ^[0-9a-f]{64}$ ]] ||
+    die "APP_DATABASE_PASSWORD and BACKUP_DATABASE_PASSWORD must be 64 hexadecimal characters."
+  {
+    printf "SET LOCAL taxdesk.app_role = '%s';\n" "$APP_ROLE"
+    printf "SET LOCAL taxdesk.app_password = '%s';\n" "$app_password"
+    printf "SET LOCAL taxdesk.backup_role = '%s';\n" "$BACKUP_ROLE"
+    printf "SET LOCAL taxdesk.backup_password = '%s';\n" "$backup_password"
+    cat "$ROLES_SQL"
+  } | dc exec -T postgres psql -X -q -v ON_ERROR_STOP=1 --single-transaction \
+    -U taxdesk -d taxdesk -f - >/dev/null || return 1
+  record "database roles applied app=$APP_ROLE backup=$BACKUP_ROLE"
 }
 
 registry_login() {
@@ -365,6 +439,7 @@ cmd_install() {
 
   if [ -f "$ENV_FILE" ]; then
     step "Resuming: $ENV_FILE exists, so settings and keys are kept as they are"
+    add_role_passwords
     image="$(env_get TAXDESK_IMAGE)"
     registry_login "$image"
     pull_image "$image"
@@ -394,7 +469,9 @@ cmd_install() {
   step "Starting PostgreSQL"
   dc up -d --wait postgres
   step "Running database migrations"
-  dc run --rm -T app node /app/database/migrate.js up
+  in_migrate node /app/database/migrate.js up
+  step "Applying the database roles (the app and backup service never sign in as the owner)"
+  apply_database_roles || die "could not apply the database roles; fix the problem above and run taxdesk install again."
 
   if is_bootstrapped; then
     step "The first administrator already exists; skipping bootstrap"
@@ -414,7 +491,7 @@ cmd_install() {
         printf '%s\n' "$TAXDESK_INSTALL_ADMIN_PASSWORD"
         sleep 2
       } |
-        dc run --rm -T app node /app/api/cli/bootstrap.js \
+        in_migrate node /app/api/cli/bootstrap.js \
           --firm-name "$TAXDESK_INSTALL_ADMIN_FIRM_NAME" \
           --username "$username" \
           --display-name "$TAXDESK_INSTALL_ADMIN_DISPLAY_NAME" >/dev/null ||
@@ -423,7 +500,7 @@ cmd_install() {
       info "Type the administrator's first password (minimum 12 characters). It is not shown."
       # Stdout stays on the terminal: the password prompts are written there.
       # The tool prints no secret (only the created user's ids).
-      dc run --rm app node /app/api/cli/bootstrap.js \
+      dc run --rm migrate node /app/api/cli/bootstrap.js \
         --firm-name "$TAXDESK_INSTALL_ADMIN_FIRM_NAME" \
         --username "$username" \
         --display-name "$TAXDESK_INSTALL_ADMIN_DISPLAY_NAME" ||
@@ -467,6 +544,35 @@ EOF
 
 # --- doctor --------------------------------------------------------------------
 
+PRE_TD015_NOTE="predates least privilege on installs (TD-015). Its own checks expect every setting, so CONFIGURATION fails and the backup service alerts on it once a day. The app still receives only its own settings and signs in as taxdesk_app. Upgrade to a current release to clear it: sudo taxdesk upgrade <version>"
+
+# Runs the app's own checks (TD-015) in a one-off app container. Returns 0 when
+# they pass, 1 when one fails, and 3 when the installed image predates them
+# (a rollback to a release made before TD-015), after saying so.
+app_check() {
+  local out err status
+  err="$(mktemp)"
+  out="$(dc run --rm -T --no-deps app node "$IN_IMAGE_CLI" app-check 2>"$err")" && status=0 || status=$?
+  if [ "$status" -eq 2 ] && grep -q "Unknown command: app-check" "$err"; then
+    rm -f "$err"
+    printf 'FAIL  %-16s  The installed release %s\n' APP_CHECKS "$PRE_TD015_NOTE"
+    return 3
+  fi
+  [ -z "$out" ] || printf '%s\n' "$out"
+  grep -v "Unknown command" "$err" >&2 || true
+  rm -f "$err"
+  return "$status"
+}
+
+# True when the installed image has the app's own checks (TD-015). Both the
+# current and older in-image CLIs list their commands for `help`.
+image_checks_app() {
+  local commands
+  # Captured first: grep -q in a pipe could end the writer early (pipefail).
+  commands="$(dc run --rm -T --no-deps app node "$IN_IMAGE_CLI" help 2>/dev/null)" || true
+  grep -q '^  app-check ' <<<"$commands"
+}
+
 cmd_doctor() {
   local failed=0 service running health
   require_root doctor
@@ -488,6 +594,9 @@ cmd_doctor() {
     failed=1
   fi
   in_image doctor "$@" || failed=1
+  # The app's own view (TD-015): its settings, no other service's secret, and a
+  # database role that is not a superuser and owns nothing.
+  app_check || failed=1
   if [ "$(state_get PHASE)" = "migration-failed" ] || [ "$(state_get PHASE)" = "health-failed" ]; then
     printf 'FAIL  %-16s  upgrade to %s stopped at %s; run taxdesk rollback\n' UPGRADE \
       "$(state_get TARGET_VERSION)" "$(state_get PHASE)"
@@ -559,10 +668,10 @@ cmd_upgrade() {
     shift
   done
   require_root upgrade
-  require_installed
   [ -n "$version" ] || die "usage: taxdesk upgrade <version>, e.g. taxdesk upgrade 1.4.0"
   grep -Eq "$VERSION_PATTERN" <<<"$version" || die "$version is not a release version (X.Y.Z or X.Y.Z-rc.N)."
   version="${version#v}"
+  require_installed --role-passwords-later
   case "$(state_get PHASE)" in
     migration-failed | health-failed | revert-unhealthy)
       die "the last upgrade stopped at $(state_get PHASE). Run taxdesk rollback (or taxdesk doctor) first."
@@ -580,6 +689,14 @@ cmd_upgrade() {
   [ "$pinned" != "$previous" ] || die "$target is already installed."
   step "Pulling $pinned"
   pull_image "$pinned"
+
+  # Before anything stops: an install made before TD-015 gets its role
+  # passwords and roles here, because the compose.yml this bundle installed
+  # already signs the backup service and the app in with them.
+  add_role_passwords
+  step "Applying the database roles"
+  dc up -d --wait postgres >/dev/null
+  apply_database_roles || die "could not apply the database roles. Nothing was changed."
 
   ensure_state_dir
   rm -f "$UPGRADE_STATE"
@@ -616,17 +733,17 @@ cmd_upgrade() {
 
   step "Checking the new release's migrations"
   env_set TAXDESK_IMAGE "$pinned"
-  if ! dc run --rm -T app node /app/database/migrate.js verify >/dev/null; then
+  if ! in_migrate node /app/database/migrate.js verify >/dev/null; then
     revert_to_previous "$previous" "the new image's migration files do not match its manifest."
   fi
-  if ! dc run --rm -T app node /app/database/migrate.js status >/dev/null; then
+  if ! in_migrate node /app/database/migrate.js status >/dev/null; then
     revert_to_previous "$previous" "the new image could not read the database."
   fi
 
   step "Running migrations"
   close_upgrade_window
   phase migrating
-  if ! dc run --rm -T app node /app/database/migrate.js up; then
+  if ! in_migrate node /app/database/migrate.js up; then
     phase migration-failed
     die "a migration failed. The app is stopped so no data is written to a half-migrated database.
 Run: taxdesk rollback   (restores backup $backup_id and $previous)"
@@ -672,7 +789,7 @@ cmd_rollback() {
     shift
   done
   require_root rollback
-  require_installed
+  require_installed --add-role-passwords
   [ -f "$UPGRADE_STATE" ] || die "no upgrade is recorded, so there is nothing to roll back."
   previous="$(state_get PREVIOUS_IMAGE)"
   backup_id="$(state_get BACKUP_ID)"
@@ -701,12 +818,18 @@ EOF
   env_set TAXDESK_IMAGE "$previous"
   pull_image "$previous"
   step "Restoring backup $backup_id with $previous and verifying it"
-  if ! report="$(in_image restore --backup "$backup_id" --confirm-drop-database)"; then
+  # The restore tool signs in as the owner: it drops and recreates the database.
+  if ! report="$(dc run --rm -T restore node "$IN_IMAGE_CLI" restore --backup "$backup_id" --confirm-drop-database)"; then
     printf '%s\n' "$report"
     phase rollback-failed
     die "the restore or its verification failed; the app stays stopped. See docs/guides/backup-and-restore.md."
   fi
   printf '%s\n' "$report"
+  # The restored database has no grants (pg_restore --no-privileges).
+  if ! apply_database_roles; then
+    phase rollback-failed
+    die "the database was restored but its roles could not be applied; the app stays stopped. Run taxdesk rollback again."
+  fi
   step "Starting $previous"
   dc up -d app backup
   wait_healthy || {
@@ -716,6 +839,7 @@ EOF
   phase rolled-back
   record "rollback complete to=$previous backup=$backup_id"
   step "Rolled back to $previous; restore-verify passed"
+  image_checks_app || warn "$previous $PRE_TD015_NOTE"
 }
 
 # --- restore -------------------------------------------------------------------
@@ -741,7 +865,7 @@ cmd_restore() {
     shift
   done
   require_root restore
-  require_installed
+  require_installed --add-role-passwords
   if [ -n "$backup" ]; then
     args=(--backup "$backup")
   elif [ -n "$object" ]; then
@@ -764,11 +888,14 @@ cmd_restore() {
   dc stop app backup >/dev/null 2>&1 || true
   step "Restoring"
   if ! report="$(dc run --rm -T -e BACKUP_RESTORE_ACCESS_KEY_ID -e BACKUP_RESTORE_SECRET_ACCESS_KEY \
-    backup node "$IN_IMAGE_CLI" restore "${args[@]}" --confirm-drop-database)"; then
+    restore node "$IN_IMAGE_CLI" restore "${args[@]}" --confirm-drop-database)"; then
     printf '%s\n' "$report"
     die "the restore or its verification failed; the app stays stopped."
   fi
   printf '%s\n' "$report"
+  # The restored database has no grants (pg_restore --no-privileges).
+  apply_database_roles ||
+    die "the database was restored but its roles could not be applied; the app stays stopped. Run taxdesk restore again."
   dc up -d
   wait_healthy || die "the app did not become healthy after the restore; run taxdesk doctor."
   record "restore complete ${args[*]}"

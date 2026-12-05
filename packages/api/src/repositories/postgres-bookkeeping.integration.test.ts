@@ -15,6 +15,7 @@ import { BootstrapService } from '../domain/auth/bootstrap-service.js';
 import type { Actor } from '../domain/auth/types.js';
 import type { EntryWrite } from '../domain/bookkeeping/types.js';
 import type { Repositories } from './ports.js';
+import { applicationRoleConnectionString } from '../testing/database-roles.js';
 
 /**
  * Epic 9 repositories, triggers, and migration 0017 against PostgreSQL. Runs in
@@ -77,8 +78,13 @@ describeWithDatabase('bookkeeping repositories and triggers against PostgreSQL',
     await migrations.close();
 
     clockNow = new Date('2026-06-01T04:00:00.000Z');
-    executor = createSqlExecutor(connectionString, {
-      requireTls: !/[?&]sslmode=disable/u.test(connectionString),
+    // TD-015: migrated as the owner above; the API runs as the application role.
+    const applicationConnectionString = await applicationRoleConnectionString(
+      baseConnectionString!,
+      SCHEMA,
+    );
+    executor = createSqlExecutor(applicationConnectionString, {
+      requireTls: !/[?&]sslmode=disable/u.test(applicationConnectionString),
       maxConnections: 6,
     });
     const key = bytesToBase64Url(new Uint8Array(32).fill(5));

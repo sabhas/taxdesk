@@ -61,7 +61,8 @@
             <li>Never run <code>auth:recover</code> or migrations against a non-test database without approval, and record why.</li>
             <li>Prefer interactive prompts: command-line passwords end up in shell history.</li>
             <li>Delete decrypted backup files (<code>restore.dump</code>) as soon as a restore is verified.</li>
-            <li>Know the database role the app uses: today the app connects as the install's own <code>taxdesk</code> database role, which owns the database. A separate least-privilege application role is an open hardening item, so keep the database on the install's internal network and never publish its port.</li>
+            <li>Know the database roles. The app signs in as <code>taxdesk_app</code>: it can read and write rows, but it is not a superuser, owns nothing, and cannot change the schema or switch off the triggers that keep audit history, case status history and finalized invoices, payments and reversals unchangeable. The backup service signs in as <code>taxdesk_backup</code>, which reads everything and writes nothing. Only the one-off <code>migrate</code> and <code>restore</code> tools use <code>taxdesk</code>, the owner. <code>taxdesk doctor</code> fails if the app ever signs in as a superuser or the owner. Keep the database on the install's internal network and never publish its port.</li>
+            <li>Each container receives only the secrets it uses. The app never holds the backup key, the bucket or email credentials, the alert webhook or the image pull token, so a flaw in the web-facing app cannot reach the backups.</li>
           </ul>
 
           <h2 id="test-data">Test and training data</h2>

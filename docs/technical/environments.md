@@ -149,33 +149,73 @@ docker build --build-arg VERSION=1.2.3 -t taxdesk:1.2.3 .
 
 | File | Purpose |
 | --- | --- |
-| `deploy/compose.yml` | Services `app`, `postgres`, `caddy`, `backup`. |
+| `deploy/compose.yml` | Services `app`, `postgres`, `caddy`, `backup`, and the one-off tools `migrate` and `restore` (profile `tools`). |
+| `deploy/database-roles.sql` | The `taxdesk_app` and `taxdesk_backup` database roles and their privileges (TD-015). |
 | `deploy/caddy/Caddyfile` | The TLS edge; imports `edge/<EDGE_MODE>-global.caddy` and `edge/<EDGE_MODE>-site.caddy`. |
 | `deploy/caddy/cloudflare-ips.caddy` | Cloudflare's published IPv4 and IPv6 ranges, used in `cloudflare` mode. |
 | `deploy/taxdesk.env.example` | Every install setting, with placeholders only. |
 
 The install's settings live in `/opt/taxdesk/taxdesk.env` (root-owned, `chmod 600`).
-Run Compose with `--env-file` so it also supplies the interpolated values:
+No container loads that file (TD-015). Compose reads it through `--env-file` and passes
+each container only the settings it uses, by name
+([which container gets what](#which-container-receives-each-setting)). The `taxdesk`
+command does all of this; by hand it is:
 
 ```bash
 cd /opt/taxdesk
 docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d postgres
-docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm app node /app/database/migrate.js up
+docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm migrate node /app/database/migrate.js up
+# then apply database-roles.sql as taxdesk does (apply_database_roles in deploy/taxdesk)
 docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d
 ```
 
-- **`app`** loads the env file. Compose sets `DATABASE_URL` (built from
-  `POSTGRES_PASSWORD`), `DATABASE_TLS=disable`, `APP_PUBLIC_URL=https://<TAXDESK_DOMAIN>`
-  and `CLIENT_IP_HEADER=X-TaxDesk-Client-IP`. It runs with a read-only root file system,
-  no Linux capabilities and `no-new-privileges`.
+- **`app`** receives only the API's settings: the four app encryption keys, Turnstile,
+  OneDrive, the upload limit, `APP_ORIGIN` and `DATABASE_POOL_MAX`. Compose sets
+  `DATABASE_URL` for the `taxdesk_app` role (built from `APP_DATABASE_PASSWORD`),
+  `DATABASE_TLS=disable`, `APP_PUBLIC_URL=https://<TAXDESK_DOMAIN>` and
+  `CLIENT_IP_HEADER=X-TaxDesk-Client-IP`. It never receives the backup target, SMTP,
+  webhook, registry or owner credentials, or `BACKUP_ENCRYPTION_KEY`. It runs with a
+  read-only root file system, no Linux capabilities and `no-new-privileges`.
 - **`postgres`** is `postgres:17` on the `backend` network, which is `internal` (no route
   out) and publishes no port. Data is in the `postgres-data` volume. It receives only
   `POSTGRES_PASSWORD` from the env file. Administrators use an SSH session and
   `docker compose exec postgres psql -U taxdesk`.
 - **`caddy`** publishes 80 and 443 (TCP and UDP) and receives only `TAXDESK_DOMAIN`,
   `EDGE_MODE` and `ACME_EMAIL`. Certificates are kept in the `caddy-data` volume.
-- **`backup`** uses the same image. Its command is a placeholder until TD-012 adds the
-  scheduled export and alerts.
+- **`backup`** uses the same image and runs the scheduled export and health alerts
+  (TD-012). It receives the backup target, alert and SMTP settings,
+  `BACKUP_ENCRYPTION_KEY`, `TAXDESK_DOMAIN` and the thresholds, and signs in as
+  `taxdesk_backup` (built from `BACKUP_DATABASE_PASSWORD`). It never receives the app's
+  encryption keys or the Turnstile and OneDrive secrets.
+- **`migrate`** and **`restore`** are one-off tools in the `tools` profile: `up` never
+  starts them, and `taxdesk` runs them with `docker compose run`. They are the only
+  containers that sign in as the owner, `taxdesk`. `migrate` runs the migrations,
+  `auth:bootstrap` and `auth:recover`, and receives nothing but its `DATABASE_URL`.
+  `restore` drops, recreates and restores the database for `taxdesk restore` and
+  `rollback`, with the backup service's settings and state volume.
+
+### Database roles (TD-015)
+
+| Role | Used by | Can |
+| --- | --- | --- |
+| `taxdesk` | `migrate`, `restore`, `taxdesk` through `psql` in the `postgres` container | Everything: `POSTGRES_USER` of the `postgres:17` image, a superuser that owns the database and every object in it. |
+| `taxdesk_app` | `app` | `SELECT`, `INSERT`, `UPDATE`, `DELETE` on the application tables and `USAGE`, `SELECT` on sequences. Not a superuser; cannot create databases, roles or tables; owns nothing; no `TRUNCATE`, `TRIGGER` or `REFERENCES`; no access to `taxdesk_migration_ledger`. |
+| `taxdesk_backup` | `backup` | A member of `pg_read_all_data` and nothing else: reads every table for `pg_dump`, the recovery snapshot and `doctor`, writes none. |
+
+[`deploy/database-roles.sql`](../../deploy/database-roles.sql) creates the two login
+roles, sets their passwords and grants exactly those privileges, and removes any
+privilege or membership added by hand. Default privileges give tables a later migration
+creates the same row privileges. Because `taxdesk_app` owns no table, it cannot drop or
+disable a trigger, so the append-only and immutability triggers hold. It cannot set
+`session_replication_role` either. `taxdesk` applies the file through the `postgres`
+container as the owner after every migration run (`install`, `upgrade`) and after every
+restore (`restore`, `rollback`), because `pg_restore --no-privileges` leaves a restored
+database without grants. It does not use the TaxDesk image, so a rollback to an older
+release is covered too. The role passwords travel on `psql`'s standard input, never on a
+command line. The file is idempotent and runs in one transaction.
+`pnpm test:migrations` runs it against PostgreSQL
+(`packages/database/src/roles.integration.test.ts`), and `pnpm test:api-db` runs every
+API PostgreSQL suite as an application role created by it.
 
 ### Edge modes and the client address
 
@@ -207,7 +247,9 @@ real-looking secret.
 | `TAXDESK_IMAGE` | setting | The pinned image, `ghcr.io/<owner>/taxdesk:<version>`. `taxdesk upgrade` changes it. Never `latest`. |
 | `TAXDESK_RELEASE_REPO` | setting | `<owner>/taxdesk`; the repository whose `release.yml` signature `taxdesk upgrade` verifies. |
 | `TAXDESK_DOMAIN`, `EDGE_MODE`, `ACME_EMAIL` | setting | Hostname, `direct` or `cloudflare`, and the Let's Encrypt contact. |
-| `POSTGRES_PASSWORD` | secret | Password of the install's `taxdesk` database role (generated). |
+| `POSTGRES_PASSWORD` | secret | Password of the install's `taxdesk` database role, which owns the database (generated). Only the `migrate` and `restore` tools and `postgres` receive it. |
+| `APP_DATABASE_PASSWORD` | secret | Password of the `taxdesk_app` role the app signs in as (generated; TD-015). |
+| `BACKUP_DATABASE_PASSWORD` | secret | Password of the `taxdesk_backup` role the backup service signs in as (generated; TD-015). |
 | `MFA_ENCRYPTION_KEY` | secret | base64url 32-byte AES-256-GCM key that encrypts TOTP secrets (generated). Losing it forces every user through `disable-mfa` recovery. |
 | `CLIENT_DATA_ENCRYPTION_KEY` | secret | base64url 32-byte AES-256-GCM key that encrypts client CNIC/NTN values ([ADR 0004](../adr/0004-client-identifier-protection-and-visibility.md)). Without it, client creation and identifier edits return `503`. |
 | `CLIENT_IDENTIFIER_INDEX_KEY` | secret | A different base64url 32-byte key for the CNIC/NTN HMAC blind index. Never rotate it without re-indexing every client. |
@@ -229,12 +271,39 @@ real-looking secret.
 | `BACKUP_MAX_AGE_HOURS`, `ALERT_DISK_MIN_FREE_PERCENT`, `ALERT_CERT_MIN_DAYS` | setting | Alert thresholds for a stale export, low disk space, and certificate expiry; `taxdesk doctor` uses the same values. |
 | `TAXDESK_TLS_CHECK_ADDRESS` | setting | Optional address the certificate check connects to instead of the public hostname. |
 
-Compose sets `DATABASE_URL`, `DATABASE_TLS`, `HOST`, `PORT`, `APP_PUBLIC_URL`
-(`https://<TAXDESK_DOMAIN>`) and `CLIENT_IP_HEADER`. The `backup` service keeps the
+Compose sets `DATABASE_URL` (a different role for the app, the backup service and the
+tools), `DATABASE_TLS`, `HOST`, `PORT`, `APP_PUBLIC_URL` (`https://<TAXDESK_DOMAIN>`) and
+`CLIENT_IP_HEADER`. The `backup` service keeps the
 latest local manifest, alert state and the upgrade record in the `taxdesk-state`
 volume. The backup target and alert channel are described in
 [`../guides/backup-and-restore.md`](../guides/backup-and-restore.md). Generate a key by
 hand, if ever needed, with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`.
+
+### Which container receives each setting
+
+The settings table in
+[`packages/platform/src/install/settings.ts`](../../packages/platform/src/install/settings.ts)
+records, for every setting, the containers that receive it (`receivedBy`).
+`deploy/compose.yml` follows it, `pnpm ci:config-posture` fails when it does not
+(`SERVICE_SECRETS_SCOPED`, `SERVICE_DATABASE_ROLES`), and `taxdesk doctor` checks the
+running app (`APP_SECRETS`, `APP_DATABASE_ROLE`).
+
+| Container | Receives |
+| --- | --- |
+| `app` | `ENVIRONMENT`, `APP_DATABASE_PASSWORD` (in its `DATABASE_URL`), `MFA_ENCRYPTION_KEY`, `CLIENT_DATA_ENCRYPTION_KEY`, `CLIENT_IDENTIFIER_INDEX_KEY`, `STORAGE_TOKEN_ENCRYPTION_KEY`, `TURNSTILE_*`, `ONEDRIVE_*`, `DOCUMENT_MAX_UPLOAD_BYTES`, `APP_ORIGIN`, `DATABASE_POOL_MAX` |
+| `backup` | `ENVIRONMENT`, `TAXDESK_DOMAIN`, `BACKUP_DATABASE_PASSWORD` (in its `DATABASE_URL`), `BACKUP_ENCRYPTION_KEY`, `BACKUP_S3_*`, `BACKUP_TIME`, `BACKUP_RETENTION_DAYS`, `ALERT_*`, `SMTP_*`, `BACKUP_MAX_AGE_HOURS`, `TAXDESK_TLS_CHECK_ADDRESS` |
+| `restore` (tool) | What `backup` receives, but signed in as the owner (`POSTGRES_PASSWORD`) |
+| `migrate` (tool) | Only the owner's `DATABASE_URL` |
+| `caddy` | `TAXDESK_DOMAIN`, `EDGE_MODE`, `ACME_EMAIL` |
+| `postgres` | `POSTGRES_PASSWORD` |
+| none (the `taxdesk` command and Compose only) | `TAXDESK_IMAGE`, `TAXDESK_IMAGE_REPOSITORY`, `TAXDESK_RELEASE_REPO`, `TAXDESK_REGISTRY_USERNAME`, `TAXDESK_REGISTRY_TOKEN` |
+
+An install made before TD-015 has no `APP_DATABASE_PASSWORD` or
+`BACKUP_DATABASE_PASSWORD`. `taxdesk upgrade` adds both (generated, 64 hexadecimal
+characters) once the new release's signature verifies, without changing any other
+value, and applies the roles before it stops the app. Until then, `doctor` and the other
+commands ask for the upgrade. Copy the env file to the offline key store again
+afterwards.
 
 The first administrator is created by `taxdesk install` (which runs
 `auth:bootstrap`), and lockouts are recovered with `auth:recover`. See

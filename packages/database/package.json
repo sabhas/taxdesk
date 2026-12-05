@@ -13,6 +13,10 @@
     "./migrations": {
       "types": "./src/migrations/index.ts",
       "import": "./src/migrations/index.ts"
+    },
+    "./roles": {
+      "types": "./src/roles.ts",
+      "import": "./src/roles.ts"
     }
   },
   "scripts": {

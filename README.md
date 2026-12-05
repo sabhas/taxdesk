@@ -132,14 +132,16 @@ rules and the required branch-protection checks.
 ### Container image and install stack (ADR 0018)
 
 Each firm's install runs one image under the Compose project in `deploy/` (services
-`app`, `postgres` 17, `caddy`, `backup`). See "Install stack" in
-[`docs/technical/environments.md`](docs/technical/environments.md).
+`app`, `postgres` 17, `caddy`, `backup`, and the one-off `migrate` and `restore` tools).
+No container loads the env file; each gets only its own settings, and the app and backup
+service sign in to PostgreSQL with their own roles (`deploy/database-roles.sql`, TD-015).
+See "Install stack" in [`docs/technical/environments.md`](docs/technical/environments.md).
 
 | Task                                     | Command                                                                                                                |
 | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | Build the image                          | `docker build --build-arg VERSION=<version> -t taxdesk:<version> .`                                                    |
 | Start the stack (from the bundle folder) | `docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml up -d`                                              |
-| Run the migrations in the image          | `docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm app node /app/database/migrate.js up`      |
+| Run the migrations in the image          | `docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm migrate node /app/database/migrate.js up`  |
 | Print the image's release version        | `docker compose --env-file /opt/taxdesk/taxdesk.env -f compose.yml run --rm app node /app/platform/taxdesk.js version` |
 
 ### Operator CLI (TD-010 to TD-012)
@@ -212,7 +214,7 @@ runbook, including clean-database setup and rollback policy.
 | Show applied/pending migrations (`--check` fails on pending)                | `pnpm db:migrate:status`   |
 | Verify files against the committed checksum manifest (no database, CI gate) | `pnpm db:migrate:verify`   |
 | Record new migrations in the manifest (never rewrites history)              | `pnpm db:migrate:manifest` |
-| Run the PostgreSQL migration integration suite                              | `pnpm test:migrations`     |
+| Run the PostgreSQL migration and database roles integration suites          | `pnpm test:migrations`     |
 
 The last command requires `TAXDESK_MIGRATIONS_TEST_DATABASE_URL` pointing at a
 disposable database whose name ends in `_test`; without it the integration tests
@@ -254,7 +256,9 @@ Both CLIs need deployment-level `DATABASE_URL` access and write audit events;
 see [`docs/guides/administrator-recovery.md`](docs/guides/administrator-recovery.md).
 `pnpm test:api-db` needs `TAXDESK_API_TEST_DATABASE_URL` (or
 `TAXDESK_MIGRATIONS_TEST_DATABASE_URL`) pointing at a disposable `_test`
-database and is skipped otherwise.
+database and is skipped otherwise. The suites migrate as that URL's role, which must
+be able to create roles, then run the API as the application role `taxdesk_app_it`
+(TD-015).
 
 Every `/api/v1` route declares one access policy with `protect()` in
 `packages/api/src/middleware/auth.ts` (`public`, `session`, `self_service`,

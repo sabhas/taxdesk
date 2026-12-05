@@ -47,7 +47,9 @@
                   <td>Daily encrypted export</td>
                   <td>
                     <code>pg_dump</code> by the install's <code>backup</code> service at 02:00 firm
-                    time (a missed day runs when the service starts), AES-256-GCM encrypted, with a
+                    time (a missed day runs when the service starts), signed in as
+                    <code>taxdesk_backup</code>, a database role that reads everything and writes
+                    nothing, AES-256-GCM encrypted, with a
                     manifest and a recovery snapshot, uploaded to the firm's own S3-compatible bucket.
                     The bucket keeps every object at least 35 days, and the install's credential
                     can upload but not delete or overwrite.
@@ -165,11 +167,15 @@
               <pre><code>sudo taxdesk restore --object taxdesk/production/&lt;id&gt;/&lt;file&gt;.manifest.json</code></pre>
               Type the domain to confirm and enter the read credential. The command stops the app,
               checks the artifact's SHA-256, decrypts it, drops and recreates the database, runs
-              <code>pg_restore</code>, and runs <code>restore-verify</code> against the snapshot
+              <code>pg_restore</code> in the one-off <code>restore</code> tool (the only container,
+              with <code>migrate</code>, that signs in as the database owner), and runs
+              <code>restore-verify</code> against the snapshot
               taken with the backup: migrations and checksums, firm bootstrapped, an MFA
               administrator, MFA key versions, case status against history, invoice paid amounts
-              against payments minus reversals, and counts and money totals. TaxDesk starts again
-              only if verification passes.
+              against payments minus reversals, and counts and money totals. Only if verification
+              passes does it set up the <code>taxdesk_app</code> and <code>taxdesk_backup</code>
+              database roles again (a restored database has no grants) and start TaxDesk. If the
+              roles cannot be set up, TaxDesk stays stopped: run the restore again.
             </li>
             <li>
               <strong>Functional check.</strong> Sign in with MFA. Open a client (masked IDs
@@ -232,7 +238,8 @@
             </table>
           </div>
           <pre><code>cd /opt/taxdesk
-sudo docker compose --env-file taxdesk.env -f compose.yml run --rm app node /app/api/cli/recover.js
+sudo docker compose --env-file taxdesk.env -f compose.yml run --rm migrate node /app/api/cli/recover.js
+# migrate is the one-off tool that signs in as the database owner
 # asks for the username and action, then asks you to type the username again
 # (in a repository checkout: pnpm auth:recover)
 

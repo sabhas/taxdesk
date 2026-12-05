@@ -1,5 +1,6 @@
 import { parse } from 'yaml';
 import type { CheckResult } from './contracts.js';
+import { secretsWithheldFrom, type SettingConsumer } from './install/settings.js';
 import { scanText } from './secret-scan.js';
 
 /** The committed install bundle files `ci:config-posture` reads (ADR 0018). */
@@ -30,11 +31,8 @@ interface ServiceView {
 /** The variable every install pins its TaxDesk image with (`taxdesk upgrade` changes it). */
 const IMAGE_VARIABLE = 'TAXDESK_IMAGE';
 
-/**
- * The path of the env file itself. Compose reads it from the shell (the
- * `taxdesk` CLI sets it), so it can never be documented inside that file.
- */
-const ENV_FILE_VARIABLE = 'TAXDESK_ENV_FILE';
+/** The TaxDesk services whose secrets are scoped (TD-015), by Compose service name. */
+const SCOPED_SERVICES: readonly SettingConsumer[] = ['app', 'backup'];
 
 /** Names whose value is a credential or key and must never appear in the example. */
 const SECRET_NAME = /(?:KEY|SECRET|PASSWORD|PASSPHRASE|TOKEN|CREDENTIAL)/i;
@@ -203,6 +201,25 @@ function runsAsRoot(definition: Mapping): boolean {
 }
 
 /**
+ * Everything a service would receive that names a variable: its environment
+ * keys and every variable interpolated anywhere in its definition (so
+ * `DATABASE_URL: postgres://u:${POSTGRES_PASSWORD}@…` counts as receiving
+ * POSTGRES_PASSWORD).
+ */
+function receivedVariables(definition: Mapping): Set<string> {
+  return new Set([
+    ...serviceEnvironment(definition).keys(),
+    ...composeVariables(JSON.stringify(definition)).keys(),
+  ]);
+}
+
+/** The user name in a postgres:// URL, or undefined. */
+function databaseUser(url: string | undefined): string | undefined {
+  const match = /^postgres(?:ql)?:\/\/([^:@/]+)[:@]/u.exec(url ?? '');
+  return match?.[1];
+}
+
+/**
  * Static checks of the committed install bundle (ADR 0018, TD-014): the
  * Compose project, the env example and the Caddy edge. Rules are generic so a
  * new service or env variable is checked without editing this list:
@@ -217,6 +234,9 @@ function runsAsRoot(definition: Mapping): boolean {
  *   example, which holds placeholders only, never a real-looking secret.
  * - Caddy sets exactly one client-address header, and it is the one the app
  *   reads (`CLIENT_IP_HEADER`).
+ * - TD-015: the `app` and `backup` services load no env file and receive no
+ *   secret of another service (the settings table says whose each one is),
+ *   and neither signs in to PostgreSQL as the role that owns the database.
  */
 export function evaluateInstallConfig(sources: InstallConfigSources): InstallConfigReport {
   let compose: Mapping = {};
@@ -292,7 +312,7 @@ export function evaluateInstallConfig(sources: InstallConfigSources): InstallCon
   const variables = composeVariables(sources.composeYaml);
   const undocumented = [...variables.entries()]
     .filter(([name, { hasDefault }]) => {
-      if (env.has(name) || name === ENV_FILE_VARIABLE) {
+      if (env.has(name)) {
         return false;
       }
       // A defaulted override may be documented by name in a comment instead.
@@ -320,6 +340,35 @@ export function evaluateInstallConfig(sources: InstallConfigSources): InstallCon
       }
     }
   }
+
+  // TD-015: each scoped service receives only its own secrets.
+  const scopeProblems: string[] = [];
+  for (const consumer of SCOPED_SERVICES) {
+    const service = services.find((entry) => entry.name === consumer);
+    if (service === undefined) {
+      scopeProblems.push(`${consumer}: service missing`);
+      continue;
+    }
+    if (service.definition['env_file'] !== undefined) {
+      scopeProblems.push(`${consumer}: loads an env_file`);
+    }
+    const received = receivedVariables(service.definition);
+    const leaked = secretsWithheldFrom(consumer).filter((name) => received.has(name));
+    if (leaked.length > 0) {
+      scopeProblems.push(`${consumer}: ${leaked.join(', ')}`);
+    }
+  }
+
+  const ownerRole =
+    postgres
+      .map((service) => serviceEnvironment(service.definition).get('POSTGRES_USER'))
+      .find((value) => value !== undefined && value !== '') ?? 'postgres';
+  const ownerConnections = SCOPED_SERVICES.filter((consumer) => {
+    const service = services.find((entry) => entry.name === consumer);
+    if (service === undefined) return true;
+    const user = databaseUser(serviceEnvironment(service.definition).get('DATABASE_URL'));
+    return user === undefined || user === ownerRole || user === 'postgres';
+  });
 
   const caddyHeaders = caddyClientIpHeaders(sources.caddyfile);
   const appHeaders = [
@@ -410,6 +459,18 @@ export function evaluateInstallConfig(sources: InstallConfigSources): InstallCon
       inlineSecrets.length === 0,
       'compose.yml takes every secret from the env file, never inline.',
       `compose.yml sets a secret inline: ${inlineSecrets.join(', ')}.`,
+    ),
+    check(
+      'SERVICE_SECRETS_SCOPED',
+      scopeProblems.length === 0,
+      "The app and backup services load no env file and receive no other service's secret.",
+      `A service would receive a secret that is not its own: ${scopeProblems.join('; ')}.`,
+    ),
+    check(
+      'SERVICE_DATABASE_ROLES',
+      ownerConnections.length === 0,
+      'The app and backup services sign in to PostgreSQL with their own roles, never as the owner.',
+      `These services sign in to PostgreSQL as the owner or without a role: ${ownerConnections.join(', ')}.`,
     ),
     check(
       'CLIENT_IP_HEADER_CONSISTENT',

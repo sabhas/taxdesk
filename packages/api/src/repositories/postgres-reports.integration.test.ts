@@ -17,6 +17,7 @@ import { matchesCaseFilter } from '../domain/cases/types.js';
 import { JPEG_LOGO, PNG_LOGO } from '../testing/logo-fixtures.js';
 import type { Repositories } from './ports.js';
 import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
+import { applicationRoleConnectionString } from '../testing/database-roles.js';
 
 /**
  * Epic 6 report queries, audit search, and migration 0009 against PostgreSQL. The suite runs in
@@ -76,8 +77,13 @@ describeWithDatabase('report queries, audit search, and firm settings against Po
     await migrations.close();
 
     clockNow = new Date('2026-03-01T00:00:00.000Z');
-    executor = createSqlExecutor(connectionString, {
-      requireTls: !/[?&]sslmode=disable/u.test(connectionString),
+    // TD-015: migrated as the owner above; the API runs as the application role.
+    const applicationConnectionString = await applicationRoleConnectionString(
+      baseConnectionString!,
+      SCHEMA,
+    );
+    executor = createSqlExecutor(applicationConnectionString, {
+      requireTls: !/[?&]sslmode=disable/u.test(applicationConnectionString),
       maxConnections: 4,
     });
     const key = bytesToBase64Url(new Uint8Array(32).fill(5));

@@ -20,10 +20,20 @@ database access can run them**. Every change they make writes an audit event.
 
 ## Before you start
 
-- You need the target environment's `DATABASE_URL` (the same least-privilege
-  migration/application role used by `pnpm db:migrate`). Staging and production
-  URLs come from the operator secret store; never paste them into chat, tickets,
-  or shell history files that are shared.
+- On an install (vendor staging or a firm), run both commands on the server in the
+  one-off `migrate` tool, which signs in as `taxdesk`, the role that owns the database
+  (TD-015). The app's own role, `taxdesk_app`, is not used for recovery:
+
+  ```bash
+  cd /opt/taxdesk
+  sudo docker compose -p taxdesk --env-file taxdesk.env -f compose.yml \
+    run --rm migrate node /app/api/cli/recover.js <action> …
+  ```
+
+  `taxdesk install` runs `auth:bootstrap` the same way.
+- Elsewhere (a development database) you need the database's `DATABASE_URL`, for the
+  role used by `pnpm db:migrate`. Never paste a URL into chat, tickets, or shell
+  history files that are shared.
 - Run from a trusted operator workstation with Node.js 22+ and `pnpm install`
   completed.
 - Migrations must be current: `pnpm db:migrate:status --check`.

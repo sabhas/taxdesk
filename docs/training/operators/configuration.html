@@ -19,6 +19,7 @@
             Every value TaxDesk reads, where it lives, and what happens if it is missing or changed.
             On an install every value is in one root-only file, <code>/opt/taxdesk/taxdesk.env</code>,
             written by <code>taxdesk install</code> from <code>deploy/taxdesk.env.example</code>.
+            No container reads that file: each one is given only the values it uses.
             Locally the same names go in the root <code>.env</code> or <code>.env.local</code>.
           </p>
 
@@ -90,10 +91,22 @@
             </table>
           </div>
           <p>
-            The install also holds <code>POSTGRES_PASSWORD</code> (the install's own database),
-            <code>BACKUP_ENCRYPTION_KEY</code>, the backup bucket credential, the alert channel
-            password and the image pull token. See
+            The install also holds three database passwords: <code>POSTGRES_PASSWORD</code> for
+            <code>taxdesk</code>, which owns the database; <code>APP_DATABASE_PASSWORD</code> for
+            <code>taxdesk_app</code>, the role the app signs in as; and
+            <code>BACKUP_DATABASE_PASSWORD</code> for <code>taxdesk_backup</code>, the backup
+            service's read-only role. It also holds <code>BACKUP_ENCRYPTION_KEY</code>, the backup
+            bucket credential, the alert channel password and the image pull token. See
             <a href="backup-recovery.html">Backups and recovery</a>.
+          </p>
+          <p>
+            Each container receives only its own values. The app gets the four app keys, Turnstile,
+            OneDrive and its own database password. The backup service gets the backup key, bucket,
+            alert and email settings and its own database password. The owner password goes only to
+            the one-off <code>migrate</code> and <code>restore</code> tools, and the pull token stays
+            with the <code>taxdesk</code> command. <code>pnpm ci:config-posture</code> fails if
+            <code>compose.yml</code> ever gives the app another service's secret, and
+            <code>taxdesk doctor</code> checks the running app the same way.
           </p>
           <p><code>taxdesk install</code> generates every key. To generate one by hand:</p>
           <pre><code>openssl rand -base64 32 | tr '+/' '-_' | tr -d '='</code></pre>

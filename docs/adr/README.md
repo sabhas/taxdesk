@@ -38,3 +38,4 @@ When implementation begins, create separate ADRs for decisions that change cost,
 | [0017](0017-client-onboarding-and-closing.md) | Client onboarding details and closing a client | proposed |
 | [0018](0018-self-hosted-distributable-deployment.md) | Self-hosted distributable deployment on Node.js and PostgreSQL | proposed |
 | [0019](0019-per-install-backups.md) | Independent backups run on each install (replaces decision 7 of 0009) | proposed |
+| [0020](0020-least-privilege-on-installs.md) | Least privilege on installs: per-service settings and separate database roles | proposed |

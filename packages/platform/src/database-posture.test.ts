@@ -4,6 +4,7 @@ import {
   connectionRequiresTls,
   evaluateDatabasePosture,
   resolvePostureSslMode,
+  roleChecks,
   type DatabasePrivilegeRow,
 } from './database-posture.js';
 
@@ -16,6 +17,7 @@ function row(overrides: Partial<DatabasePrivilegeRow> = {}): DatabasePrivilegeRo
     rolreplication: false,
     rolbypassrls: false,
     owns_database: false,
+    owns_objects: false,
     ...overrides,
   };
 }
@@ -55,6 +57,7 @@ describe('evaluateDatabasePosture', () => {
       connectionRequiresTls: true,
       roleIsSuperuser: false,
       roleOwnsDatabase: false,
+      roleOwnsObjects: false,
     });
   });
 
@@ -82,6 +85,46 @@ describe('evaluateDatabasePosture', () => {
   it('fails when the application role owns the database', () => {
     const report = evaluateDatabasePosture(row({ owns_database: true }), CONNECTION);
     expect(report.failed).toEqual(['DATABASE_ROLE_NOT_OWNER']);
+  });
+
+  it('fails when the application role owns a table or other object (TD-015)', () => {
+    const report = evaluateDatabasePosture(row({ owns_objects: true }), CONNECTION);
+    expect(report.failed).toEqual(['DATABASE_ROLE_OWNS_NO_OBJECTS']);
+  });
+
+  it('fails every role check for the install owner, a superuser that owns everything', () => {
+    const report = evaluateDatabasePosture(
+      row({
+        rolsuper: true,
+        rolcreatedb: true,
+        rolcreaterole: true,
+        owns_database: true,
+        owns_objects: true,
+      }),
+      CONNECTION,
+    );
+    expect(
+      roleChecks(report)
+        .filter((entry) => !entry.passed)
+        .map((entry) => entry.id),
+    ).toEqual([
+      'DATABASE_ROLE_LEAST_PRIVILEGE',
+      'DATABASE_ROLE_NOT_OWNER',
+      'DATABASE_ROLE_OWNS_NO_OBJECTS',
+    ]);
+  });
+
+  it('reports only the role checks for a connection inside the install network', () => {
+    const report = evaluateDatabasePosture(
+      row({ tls_in_use: false }),
+      'postgres://db?sslmode=disable',
+    );
+    expect(report.ok).toBe(false);
+    expect(roleChecks(report).map((entry) => [entry.id, entry.passed])).toEqual([
+      ['DATABASE_ROLE_LEAST_PRIVILEGE', true],
+      ['DATABASE_ROLE_NOT_OWNER', true],
+      ['DATABASE_ROLE_OWNS_NO_OBJECTS', true],
+    ]);
   });
 
   it('never includes connection details or role names in the report', () => {

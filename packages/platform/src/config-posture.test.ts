@@ -14,26 +14,44 @@ const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 const COMPOSE = `
 name: taxdesk
-x-env: &env
-  env_file:
-    - path: \${TAXDESK_ENV_FILE:-/opt/taxdesk/taxdesk.env}
-x-db: &db
-  DATABASE_URL: postgres://taxdesk:\${POSTGRES_PASSWORD:?required}@postgres:5432/taxdesk
+x-owner: &owner postgres://taxdesk:\${POSTGRES_PASSWORD:?required}@postgres:5432/taxdesk
 services:
   app:
     image: \${TAXDESK_IMAGE:?required}
-    <<: *env
     environment:
-      <<: *db
+      DATABASE_URL: postgres://taxdesk_app:\${APP_DATABASE_PASSWORD:?required}@postgres:5432/taxdesk
+      MFA_ENCRYPTION_KEY: \${MFA_ENCRYPTION_KEY:?required}
       APP_PUBLIC_URL: https://\${TAXDESK_DOMAIN:?required}
       CLIENT_IP_HEADER: X-TaxDesk-Client-IP
     networks: [backend, edge]
     read_only: true
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
+  backup:
+    image: \${TAXDESK_IMAGE:?required}
+    environment:
+      DATABASE_URL: postgres://taxdesk_backup:\${BACKUP_DATABASE_PASSWORD:?required}@postgres:5432/taxdesk
+      BACKUP_ENCRYPTION_KEY: \${BACKUP_ENCRYPTION_KEY:?required}
+      SMTP_PASSWORD: \${SMTP_PASSWORD:-}
+    networks:
+      - backend
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+  migrate:
+    image: \${TAXDESK_IMAGE:?required}
+    profiles: [tools]
+    environment:
+      DATABASE_URL: *owner
+    networks:
+      - backend
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
   postgres:
     image: postgres:17
     environment:
+      POSTGRES_USER: taxdesk
       POSTGRES_PASSWORD: \${POSTGRES_PASSWORD:?required}
     networks: [backend]
   caddy:
@@ -50,9 +68,12 @@ const ENV_EXAMPLE = `# Example
 TAXDESK_IMAGE=ghcr.io/<owner>/taxdesk:<version>
 TAXDESK_DOMAIN=taxdesk.example.com
 POSTGRES_PASSWORD=<generated>
+APP_DATABASE_PASSWORD=<generated>
+BACKUP_DATABASE_PASSWORD=<generated>
 MFA_ENCRYPTION_KEY=<generated>
+BACKUP_ENCRYPTION_KEY=<generated>
+SMTP_PASSWORD=<smtp-password>
 ONEDRIVE_CLIENT_SECRET=
-# TAXDESK_ENV_FILE is the path of this file.
 `;
 
 const CADDYFILE = `{$TAXDESK_DOMAIN} {
@@ -167,10 +188,80 @@ describe('evaluateInstallConfig', () => {
     );
     expect(failed({ composeYaml })).toEqual(['COMPOSE_NO_INLINE_SECRETS']);
     const inlineUrl = COMPOSE.replace(
-      'postgres://taxdesk:${POSTGRES_PASSWORD:?required}@',
-      'postgres://taxdesk:hunter2@',
+      'postgres://taxdesk_app:${APP_DATABASE_PASSWORD:?required}@',
+      'postgres://taxdesk_app:hunter2@',
     );
     expect(failed({ composeYaml: inlineUrl })).toContain('COMPOSE_NO_INLINE_SECRETS');
+  });
+
+  it('rejects an app that would receive a backup, SMTP, registry or owner secret (TD-015)', () => {
+    for (const [line, secret] of [
+      ['      SMTP_PASSWORD: ${SMTP_PASSWORD:-}\n', 'SMTP_PASSWORD'],
+      [
+        '      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?required}\n',
+        'BACKUP_ENCRYPTION_KEY',
+      ],
+      [
+        '      BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}\n',
+        'BACKUP_S3_SECRET_ACCESS_KEY',
+      ],
+      ['      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}\n', 'ALERT_WEBHOOK_URL'],
+      ['      TAXDESK_REGISTRY_TOKEN: ${TAXDESK_REGISTRY_TOKEN:-}\n', 'TAXDESK_REGISTRY_TOKEN'],
+      // A secret interpolated into another value is received just the same.
+      [
+        '      OWNER_URL: postgres://x:${POSTGRES_PASSWORD:?required}@postgres/taxdesk\n',
+        'POSTGRES_PASSWORD',
+      ],
+    ] as const) {
+      const composeYaml = COMPOSE.replace(
+        '      CLIENT_IP_HEADER: X-TaxDesk-Client-IP\n',
+        `      CLIENT_IP_HEADER: X-TaxDesk-Client-IP\n${line}`,
+      );
+      const envExample = `${ENV_EXAMPLE}${secret}=<placeholder>\n`;
+      const report = evaluateInstallConfig(sources({ composeYaml, envExample }));
+      expect(report.failed).toEqual(['SERVICE_SECRETS_SCOPED']);
+      expect(report.checks.find((c) => c.id === 'SERVICE_SECRETS_SCOPED')?.detail).toContain(
+        `app: ${secret}`,
+      );
+    }
+  });
+
+  it('rejects an app or backup service that loads the whole env file', () => {
+    const composeYaml = COMPOSE.replace(
+      '  app:\n    image: ${TAXDESK_IMAGE:?required}\n',
+      '  app:\n    image: ${TAXDESK_IMAGE:?required}\n    env_file: [/opt/taxdesk/taxdesk.env]\n',
+    );
+    expect(failed({ composeYaml })).toEqual(['SERVICE_SECRETS_SCOPED']);
+  });
+
+  it("rejects a backup service that would receive the app's keys", () => {
+    const composeYaml = COMPOSE.replace(
+      '      SMTP_PASSWORD: ${SMTP_PASSWORD:-}\n',
+      '      SMTP_PASSWORD: ${SMTP_PASSWORD:-}\n      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?required}\n',
+    );
+    expect(failed({ composeYaml })).toEqual(['SERVICE_SECRETS_SCOPED']);
+  });
+
+  it('rejects an app or backup service that signs in as the database owner', () => {
+    const appAsOwner = COMPOSE.replace(
+      'postgres://taxdesk_app:${APP_DATABASE_PASSWORD:?required}@',
+      'postgres://taxdesk:${APP_DATABASE_PASSWORD:?required}@',
+    );
+    expect(failed({ composeYaml: appAsOwner })).toEqual(['SERVICE_DATABASE_ROLES']);
+    const backupAsSuperuser = COMPOSE.replace(
+      'postgres://taxdesk_backup:${BACKUP_DATABASE_PASSWORD:?required}@',
+      'postgres://postgres:${BACKUP_DATABASE_PASSWORD:?required}@',
+    );
+    expect(failed({ composeYaml: backupAsSuperuser })).toEqual(['SERVICE_DATABASE_ROLES']);
+    // The owner's own password in the app's URL fails both rules.
+    const ownerUrl = COMPOSE.replace(
+      'postgres://taxdesk_app:${APP_DATABASE_PASSWORD:?required}@',
+      'postgres://taxdesk:${POSTGRES_PASSWORD:?required}@',
+    );
+    expect(failed({ composeYaml: ownerUrl })).toEqual([
+      'SERVICE_SECRETS_SCOPED',
+      'SERVICE_DATABASE_ROLES',
+    ]);
   });
 
   it('rejects a second client-address header or one the app does not read', () => {

@@ -17,7 +17,7 @@
     "db:migrate:status": "pnpm --filter @taxdesk/database run migrate status",
     "db:migrate:verify": "pnpm --filter @taxdesk/database run migrate verify",
     "db:migrate:manifest": "pnpm --filter @taxdesk/database run migrate manifest",
-    "test:migrations": "pnpm --filter @taxdesk/database run test -- src/migrations/migrations.integration.test.ts",
+    "test:migrations": "pnpm --filter @taxdesk/database run test -- src/migrations/migrations.integration.test.ts src/roles.integration.test.ts",
     "ci:secrets": "pnpm --filter @taxdesk/platform run secrets",
     "ci:workflows": "pnpm --filter @taxdesk/platform run workflows",
     "ci:config-posture": "pnpm --filter @taxdesk/platform run config-posture",
@@ -37,7 +37,7 @@
     "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm db:migrate:verify && pnpm ci:secrets && pnpm ci:workflows && pnpm ci:config-posture && pnpm ci:selftest && pnpm build",
     "auth:bootstrap": "pnpm --filter @taxdesk/api run auth:bootstrap",
     "auth:recover": "pnpm --filter @taxdesk/api run auth:recover",
-    "test:api-db": "pnpm --filter @taxdesk/api run test -- src/repositories/postgres.integration.test.ts src/repositories/postgres-documents.integration.test.ts src/repositories/postgres-billing.integration.test.ts src/repositories/postgres-reports.integration.test.ts src/repositories/postgres-imports.integration.test.ts src/node/server.integration.test.ts"
+    "test:api-db": "pnpm --filter @taxdesk/api run test -- src/repositories/postgres.integration.test.ts src/repositories/postgres-documents.integration.test.ts src/repositories/postgres-billing.integration.test.ts src/repositories/postgres-reports.integration.test.ts src/repositories/postgres-imports.integration.test.ts src/repositories/postgres-bookkeeping.integration.test.ts src/repositories/postgres-sales-tax.integration.test.ts src/node/server.integration.test.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

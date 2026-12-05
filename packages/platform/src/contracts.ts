@@ -33,6 +33,8 @@ export const DatabasePrivilegesSchema = z
     roleCanReplicate: z.boolean(),
     roleBypassesRowLevelSecurity: z.boolean(),
     roleOwnsDatabase: z.boolean(),
+    /** Owns a table, schema, function or other object in the database (TD-015). */
+    roleOwnsObjects: z.boolean(),
   })
   .strict();
 

@@ -76,7 +76,7 @@ every command is a JSON report validated by `MigrationReportSchema`.
 | `pnpm db:migrate:status` | Show applied and pending migrations without writing; add `--check` to exit `1` when pending |
 | `pnpm db:migrate:verify` | Validate files against the committed checksum manifest (no database required) |
 | `pnpm db:migrate:manifest` | Add newly discovered migrations to `manifest.json`; never rewrites history |
-| `pnpm test:migrations` | Run the PostgreSQL integration suite (requires `TAXDESK_MIGRATIONS_TEST_DATABASE_URL`) |
+| `pnpm test:migrations` | Run the PostgreSQL integration suites: the runner, and the install's database roles (`deploy/database-roles.sql`). Requires `TAXDESK_MIGRATIONS_TEST_DATABASE_URL` for a role that can create roles |
 
 Exit codes are `0` success, `1` a failed check or apply, and `2` a usage error.
 The CLI prints migration names, counts, and checksums only — never the

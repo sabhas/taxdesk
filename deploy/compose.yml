@@ -1,51 +1,95 @@
-# TaxDesk install stack (ADR 0018, TD-009). One Compose project per firm, on the
-# firm's own server. Run it through the `taxdesk` CLI, or by hand from the
-# bundle directory:
+# TaxDesk install stack (ADR 0018, TD-009, TD-015). One Compose project per
+# firm, on the firm's own server. Run it through the `taxdesk` CLI, or by hand
+# from the bundle directory:
 #
 #   docker compose --env-file /opt/taxdesk/taxdesk.env -f /opt/taxdesk/compose.yml up -d
 #   docker compose --env-file /opt/taxdesk/taxdesk.env -f /opt/taxdesk/compose.yml \
-#     run --rm app node /app/database/migrate.js up
+#     run --rm migrate node /app/database/migrate.js up
 #
-# `--env-file` supplies the values interpolated below (image, domain, database
-# password). The app and backup services also load the whole file; caddy and
-# postgres receive only the variables they need.
+# `--env-file` supplies the values interpolated below. No container loads the
+# env file itself (TD-015): each one receives only the settings it uses, listed
+# by name, so the web-facing app never holds a backup, SMTP or registry
+# credential, and the backup service never holds the app's encryption keys.
+#
+# Database roles (deploy/database-roles.sql, applied by `taxdesk`):
+#   taxdesk         owns the database. Only `migrate` and `restore` sign in as it.
+#   taxdesk_app     the app: reads and writes rows, owns nothing.
+#   taxdesk_backup  the backup service: reads everything, writes nothing.
 
 name: taxdesk
 
-x-taxdesk-env-file: &taxdesk-env-file
-  env_file:
-    - path: ${TAXDESK_ENV_FILE:-/opt/taxdesk/taxdesk.env}
-      required: true
-
 # The database is reachable only on the internal network, so TLS is off.
-x-taxdesk-database: &taxdesk-database
-  DATABASE_URL: postgres://taxdesk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}@postgres:5432/taxdesk?sslmode=disable
+x-owner-database-url: &owner-database-url postgres://taxdesk:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}@postgres:5432/taxdesk?sslmode=disable
+
+x-hardening: &hardening
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+# Every setting the backup service reads (export, upload, health alerts).
+x-backup-environment: &backup-environment
+  ENVIRONMENT: ${ENVIRONMENT:-production}
+  TAXDESK_DOMAIN: ${TAXDESK_DOMAIN:?set TAXDESK_DOMAIN in the env file}
   DATABASE_TLS: disable
+  BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?set BACKUP_ENCRYPTION_KEY in the env file}
+  BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+  BACKUP_S3_REGION: ${BACKUP_S3_REGION:-}
+  BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+  BACKUP_S3_PREFIX: ${BACKUP_S3_PREFIX:-}
+  BACKUP_S3_PATH_STYLE: ${BACKUP_S3_PATH_STYLE:-}
+  BACKUP_S3_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+  BACKUP_S3_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+  BACKUP_TIME: ${BACKUP_TIME:-}
+  BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-}
+  ALERT_CHANNEL: ${ALERT_CHANNEL:-}
+  ALERT_EMAIL_TO: ${ALERT_EMAIL_TO:-}
+  SMTP_HOST: ${SMTP_HOST:-}
+  SMTP_PORT: ${SMTP_PORT:-}
+  SMTP_SECURITY: ${SMTP_SECURITY:-}
+  SMTP_USERNAME: ${SMTP_USERNAME:-}
+  SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+  SMTP_FROM: ${SMTP_FROM:-}
+  ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+  BACKUP_MAX_AGE_HOURS: ${BACKUP_MAX_AGE_HOURS:-}
+  ALERT_DISK_MIN_FREE_PERCENT: ${ALERT_DISK_MIN_FREE_PERCENT:-}
+  ALERT_CERT_MIN_DAYS: ${ALERT_CERT_MIN_DAYS:-}
+  TAXDESK_TLS_CHECK_ADDRESS: ${TAXDESK_TLS_CHECK_ADDRESS:-}
 
 services:
   app:
     image: ${TAXDESK_IMAGE:?set TAXDESK_IMAGE in the env file}
-    <<: *taxdesk-env-file
     environment:
-      <<: *taxdesk-database
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgres://taxdesk_app:${APP_DATABASE_PASSWORD:?set APP_DATABASE_PASSWORD in the env file; run taxdesk upgrade}@postgres:5432/taxdesk?sslmode=disable
+      DATABASE_TLS: disable
+      DATABASE_POOL_MAX: ${DATABASE_POOL_MAX:-}
       HOST: 0.0.0.0
       PORT: '8787'
       APP_PUBLIC_URL: https://${TAXDESK_DOMAIN:?set TAXDESK_DOMAIN in the env file}
+      APP_ORIGIN: ${APP_ORIGIN:-}
       # The one header Caddy sets to the caller's address (deploy/caddy/Caddyfile).
       CLIENT_IP_HEADER: X-TaxDesk-Client-IP
+      MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?set MFA_ENCRYPTION_KEY in the env file}
+      CLIENT_DATA_ENCRYPTION_KEY: ${CLIENT_DATA_ENCRYPTION_KEY:?set CLIENT_DATA_ENCRYPTION_KEY in the env file}
+      CLIENT_IDENTIFIER_INDEX_KEY: ${CLIENT_IDENTIFIER_INDEX_KEY:?set CLIENT_IDENTIFIER_INDEX_KEY in the env file}
+      STORAGE_TOKEN_ENCRYPTION_KEY: ${STORAGE_TOKEN_ENCRYPTION_KEY:?set STORAGE_TOKEN_ENCRYPTION_KEY in the env file}
+      TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}
+      TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}
+      ONEDRIVE_CLIENT_ID: ${ONEDRIVE_CLIENT_ID:-}
+      ONEDRIVE_CLIENT_SECRET: ${ONEDRIVE_CLIENT_SECRET:-}
+      ONEDRIVE_AUTHORITY: ${ONEDRIVE_AUTHORITY:-}
+      DOCUMENT_MAX_UPLOAD_BYTES: ${DOCUMENT_MAX_UPLOAD_BYTES:-}
     depends_on:
       postgres:
         condition: service_healthy
     networks:
       - backend
       - edge
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    <<: *hardening
     restart: unless-stopped
     stop_grace_period: 30s
 
@@ -97,13 +141,13 @@ services:
   backup:
     # Scheduled encrypted export and health alerts (ADR 0019, TD-012).
     image: ${TAXDESK_IMAGE:?set TAXDESK_IMAGE in the env file}
-    <<: *taxdesk-env-file
     environment:
-      <<: *taxdesk-database
+      <<: *backup-environment
+      DATABASE_URL: postgres://taxdesk_backup:${BACKUP_DATABASE_PASSWORD:?set BACKUP_DATABASE_PASSWORD in the env file; run taxdesk upgrade}@postgres:5432/taxdesk?sslmode=disable
     # Runs the daily export at BACKUP_TIME (Asia/Karachi), uploads it to the
     # install's S3-compatible target, and every hour checks health and sends
-    # alerts. `taxdesk backup`, `doctor`, `restore` run one-off containers of
-    # this service, so they share its state volume and networks.
+    # alerts. `taxdesk backup` and `doctor` run one-off containers of this
+    # service, so they share its state volume and networks.
     command: ['node', '/app/platform/taxdesk.js', 'backup-service']
     healthcheck:
       disable: true
@@ -118,14 +162,43 @@ services:
       # Reaches Caddy to read the certificate expiry (doctor, alerts).
       - edge
       - egress
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
+    <<: *hardening
     restart: unless-stopped
+
+  # --- One-off tools (profile `tools`): `taxdesk` runs them with
+  # `docker compose run`; `up` never starts them. They sign in as the owner.
+
+  migrate:
+    # Migrations, auth:bootstrap and auth:recover. Owner connection only.
+    image: ${TAXDESK_IMAGE:?set TAXDESK_IMAGE in the env file}
+    profiles: ['tools']
+    environment:
+      DATABASE_URL: *owner-database-url
+      DATABASE_TLS: disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - backend
+    <<: *hardening
+
+  restore:
+    # `taxdesk restore` and `rollback`: drops and recreates the database, so it
+    # signs in as the owner. Same settings and state volume as `backup`.
+    image: ${TAXDESK_IMAGE:?set TAXDESK_IMAGE in the env file}
+    profiles: ['tools']
+    environment:
+      <<: *backup-environment
+      DATABASE_URL: *owner-database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - taxdesk-state:/var/lib/taxdesk
+    networks:
+      - backend
+      - egress
+    <<: *hardening
 
 networks:
   # PostgreSQL lives here only; no route to the outside.

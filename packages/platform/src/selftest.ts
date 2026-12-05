@@ -80,6 +80,30 @@ export function runGateSelfTest(): GateSelfTestResult {
   });
   const unsafeStackRejected = !unsafeStack.ok;
 
+  // TD-015: an app that would receive the SMTP password and signs in as the owner.
+  const leakyApp = evaluateInstallConfig({
+    composeYaml: [
+      'services:',
+      '  app:',
+      '    image: ${TAXDESK_IMAGE:?required}',
+      '    environment:',
+      '      DATABASE_URL: postgres://taxdesk:${POSTGRES_PASSWORD:?required}@postgres/taxdesk',
+      '      SMTP_PASSWORD: ${SMTP_PASSWORD:-}',
+      '  backup:',
+      '    image: ${TAXDESK_IMAGE:?required}',
+      '  postgres:',
+      '    image: postgres:17',
+      '    environment:',
+      '      POSTGRES_USER: taxdesk',
+      '',
+    ].join('\n'),
+    envExample: 'TAXDESK_IMAGE=ghcr.io/<owner>/taxdesk:<version>\n',
+    caddyfile: '',
+  });
+  const leakyAppRejected =
+    leakyApp.failed.includes('SERVICE_SECRETS_SCOPED') &&
+    leakyApp.failed.includes('SERVICE_DATABASE_ROLES');
+
   // A database session over plaintext as a superuser that owns the database.
   const databasePostureRejected = !evaluateDatabasePosture(
     {
@@ -90,6 +114,7 @@ export function runGateSelfTest(): GateSelfTestResult {
       rolreplication: true,
       rolbypassrls: true,
       owns_database: true,
+      owns_objects: true,
     },
     'postgres://selftest@db.example.test/taxdesk?sslmode=disable',
   ).ok;
@@ -99,6 +124,7 @@ export function runGateSelfTest(): GateSelfTestResult {
     { id: 'UNSAFE_WORKFLOW_REJECTED', rejected: workflowRejected },
     { id: 'SERVER_ACCESS_WORKFLOW_REJECTED', rejected: serverAccessRejected },
     { id: 'UNSAFE_INSTALL_STACK_REJECTED', rejected: unsafeStackRejected },
+    { id: 'APP_WITH_OTHER_SERVICE_SECRET_REJECTED', rejected: leakyAppRejected },
     { id: 'FAILING_DATABASE_POSTURE_REJECTED', rejected: databasePostureRejected },
   ];
   const failed = cases.filter((entry) => !entry.rejected).map((entry) => entry.id);

@@ -2,7 +2,7 @@ import { join } from 'node:path';
 import { evaluateBackupManifest } from '../backup.js';
 import { migrationManifestPath, type OpsDependencies } from '../ops-cli.js';
 import { backupsDir, readRecord, stateDir, type JobFileSystem } from './backup-job.js';
-import { settingValue, validateSettings, type Env } from './settings.js';
+import { settingValue, validateSettings, type Env, type SettingConsumer } from './settings.js';
 
 /**
  * `taxdesk doctor` and the backup service's monitor (TD-010, TD-012) share
@@ -50,16 +50,30 @@ export function versionCheck(env: Env): DoctorCheck {
   };
 }
 
-export function configurationCheck(env: Env): DoctorCheck {
-  const problems = validateSettings(env);
+/**
+ * Validates the settings this container received. Since TD-015 each container
+ * receives only its own settings, so the backup service checks the backup
+ * settings and `app-check` the app's; with no consumer every setting is
+ * checked (the whole env file, as `render-env` writes it).
+ */
+export function configurationCheck(
+  env: Env,
+  consumer?: SettingConsumer,
+  id = 'CONFIGURATION',
+): DoctorCheck {
+  const problems = validateSettings(env, consumer);
+  const scope =
+    consumer === undefined
+      ? 'in the env file'
+      : `the ${consumer === 'app' ? 'app' : 'backup service'} receives`;
   return problems.length === 0
     ? {
-        id: 'CONFIGURATION',
+        id,
         status: 'ok',
-        detail: 'Every setting in the env file is present and valid.',
+        detail: `Every setting ${scope} is present and valid.`,
       }
     : {
-        id: 'CONFIGURATION',
+        id,
         status: 'fail',
         detail: problems.map((problem) => `${problem.name} ${problem.problem}`).join('; '),
       };
@@ -242,7 +256,7 @@ export async function lastBackupCheck(deps: CheckDependencies): Promise<DoctorCh
 export async function runChecks(deps: CheckDependencies): Promise<DoctorCheck[]> {
   return [
     versionCheck(deps.env),
-    configurationCheck(deps.env),
+    configurationCheck(deps.env, 'backup'),
     await migrationsCheck(deps),
     await diskCheck(deps),
     await certificateCheck(deps),

@@ -15,6 +15,7 @@ import { BootstrapService } from '../domain/auth/bootstrap-service.js';
 import type { Actor } from '../domain/auth/types.js';
 import { matchesCaseFilter, type CaseQueryFilter } from '../domain/cases/types.js';
 import type { Repositories } from './ports.js';
+import { applicationRoleConnectionString } from '../testing/database-roles.js';
 
 /**
  * Epic 10 and migration 0018 against PostgreSQL: the seeded monthly services
@@ -125,8 +126,13 @@ describeWithDatabase('recurring sales tax returns against PostgreSQL', () => {
 
     // 15 November 2026, 09:00 in Karachi.
     clockNow = new Date('2026-11-15T04:00:00.000Z');
-    executor = createSqlExecutor(connectionString, {
-      requireTls: !/[?&]sslmode=disable/u.test(connectionString),
+    // TD-015: migrated as the owner above; the API runs as the application role.
+    const applicationConnectionString = await applicationRoleConnectionString(
+      baseConnectionString!,
+      SCHEMA,
+    );
+    executor = createSqlExecutor(applicationConnectionString, {
+      requireTls: !/[?&]sslmode=disable/u.test(applicationConnectionString),
       maxConnections: 6,
     });
     const key = bytesToBase64Url(new Uint8Array(32).fill(5));

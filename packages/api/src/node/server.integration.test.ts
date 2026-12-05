@@ -10,6 +10,7 @@ import {
 } from '@taxdesk/database/migrations';
 import { loadServerConfig } from './config.js';
 import { startServer, type RunningServer } from './server.js';
+import { applicationRoleConnectionString } from '../testing/database-roles.js';
 
 /**
  * TD-008: the Node server against a real PostgreSQL database, through its one
@@ -46,6 +47,8 @@ describeWithDatabase('Node server against PostgreSQL', () => {
       source: new DirectoryMigrationSource(migrationsDirectory),
     });
     await migrations.close();
+    // TD-015: the server connects as the application role, as on an install.
+    const applicationUrl = await applicationRoleConnectionString(baseConnectionString!, SCHEMA);
 
     dist = mkdtempSync(join(tmpdir(), 'taxdesk-it-'));
     writeFileSync(join(dist, 'index.html'), '<title>shell</title>');
@@ -53,7 +56,7 @@ describeWithDatabase('Node server against PostgreSQL', () => {
     const config = loadServerConfig({
       ENVIRONMENT: 'development',
       RELEASE_VERSION: 'it',
-      DATABASE_URL: url.toString(),
+      DATABASE_URL: applicationUrl,
       DATABASE_TLS: /[?&]sslmode=disable/u.test(baseConnectionString!) ? 'disable' : 'require',
       DATABASE_POOL_MAX: '4',
       PORT: '0',

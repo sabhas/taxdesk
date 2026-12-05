@@ -30,7 +30,9 @@ before the first firm stores real data.
 ## The backup service
 
 The install's `backup` Compose service ([ADR 0019](../adr/0019-per-install-backups.md))
-runs `node /app/platform/taxdesk.js backup-service`:
+runs `node /app/platform/taxdesk.js backup-service`. It signs in to PostgreSQL as
+`taxdesk_backup`, a role that can read every table and write none, and it receives only
+the backup, alert and SMTP settings and `BACKUP_ENCRYPTION_KEY` (TD-015):
 
 1. **Daily at `BACKUP_TIME`** (default 02:00 `Asia/Karachi`). If the server or the
    service was down at that time, the run happens as soon as the service starts again.
@@ -109,8 +111,12 @@ restore.
    stops the app, downloads the manifest, artifact and recovery snapshot, checks the
    artifact's SHA-256 against the manifest, decrypts it with `BACKUP_ENCRYPTION_KEY`,
    **drops and recreates the database**, runs `pg_restore`, deletes the decrypted dump,
-   and runs `restore-verify` against the snapshot taken with that backup. Only if it
-   passes does it start TaxDesk again. `restore-verify` checks that every committed
+   and runs `restore-verify` against the snapshot taken with that backup. These steps
+   run in the one-off `restore` tool, which signs in as `taxdesk`, the owner. Only if
+   verification passes does it apply the database roles again (`pg_restore
+   --no-privileges` leaves the restored database without grants for `taxdesk_app` and
+   `taxdesk_backup`) and start TaxDesk. If the roles cannot be applied, the app stays
+   stopped: run `taxdesk restore` again. `restore-verify` checks that every committed
    migration is applied with its checksum; the firm is bootstrapped; at least one
    active administrator has MFA; every MFA-enrolled user has a confirmed credential;
    the stored MFA key versions are available; case status matches each case's newest
@@ -154,7 +160,10 @@ DATABASE_URL=<database URL> node /app/platform/ops-cli.js restore-verify --expec
 ```
 
 `BACKUP_ENCRYPTION_KEY` comes from the environment of the command, never the command
-line. Delete `restore.dump` once the restore is verified.
+line. Restore as the owner (`taxdesk`), then apply `database-roles.sql` before starting
+the app, as `taxdesk` does (`apply_database_roles` in `deploy/taxdesk`): without it the
+app's role has no privileges on the restored tables. Delete `restore.dump` once the
+restore is verified.
 
 ## Restore rehearsal (TD-708)
 

@@ -73,8 +73,14 @@ stack and `docker-compose.dev.yml`; ADR 0018) runs the forward-only migration su
    before the job.
 3. `pnpm db:migrate:status --check` fails if anything is still pending.
 4. `pnpm test:migrations` runs the PostgreSQL integration suite, including
-   idempotent re-runs, checksum drift, and rollback of a failing migration.
-5. `pnpm test:api-db` runs the repository and Node server integration suites.
+   idempotent re-runs, checksum drift, and rollback of a failing migration, and the
+   database roles suite (TD-015): `deploy/database-roles.sql` gives the app role row
+   privileges only, and the app role cannot disable, drop or bypass a trigger,
+   truncate, change the schema or read the migration ledger.
+5. `pnpm test:api-db` runs the repository and Node server integration suites. Each
+   suite migrates as the owner, then runs the API as an application role created by
+   `deploy/database-roles.sql`, so a query an install's app role may not run fails in
+   CI.
 
 The CI database is `taxdesk_migrations_test`; the integration suite refuses to
 run against a database name that does not end in `_test`.
@@ -111,9 +117,11 @@ generic, so a new service or env variable is checked without editing the gate:
 | `NO_PRIVILEGED_CONTAINERS` | No service is privileged, shares the host network or PID namespace, or mounts the Docker socket. |
 | `IMAGE_PINNED_BY_VARIABLE` | The TaxDesk image comes only from `${TAXDESK_IMAGE}`, and the example pins a version, never `latest`. |
 | `THIRD_PARTY_IMAGES_PINNED` | Every other image names an explicit tag or digest that is not `latest`. |
-| `ENV_VARIABLES_DOCUMENTED` | Every `${VAR}` in `compose.yml` is assigned in the env example (a variable with a default may instead be named in a comment). `TAXDESK_ENV_FILE`, the path of the env file itself, is exempt. |
+| `ENV_VARIABLES_DOCUMENTED` | Every `${VAR}` in `compose.yml` is assigned in the env example (a variable with a default may instead be named in a comment). |
 | `ENV_EXAMPLE_PLACEHOLDERS_ONLY` | Every key, secret, password or token in the example is empty or a `<placeholder>`, and the secret scanner finds nothing. |
 | `COMPOSE_NO_INLINE_SECRETS` | `compose.yml` never sets a secret or a URL password literally. |
+| `SERVICE_SECRETS_SCOPED` | TD-015: the `app` and `backup` services load no `env_file`, and neither receives (as an environment key or a variable interpolated anywhere in its definition) a secret the settings table in `packages/platform/src/install/settings.ts` gives to another service. For the app that means no backup target, SMTP, webhook, registry or owner credential and no `BACKUP_ENCRYPTION_KEY`. |
+| `SERVICE_DATABASE_ROLES` | TD-015: the `app` and `backup` services' `DATABASE_URL` names a role other than PostgreSQL's `POSTGRES_USER` (the owner) and `postgres`. |
 | `CLIENT_IP_HEADER_CONSISTENT` | Caddy sets exactly one client-address header (`header_up … {client_ip}`) and the app's `CLIENT_IP_HEADER` names the same header. |
 
 ## Workflow policy
@@ -199,8 +207,11 @@ deliberately failing input:
 - a workflow that runs `ssh` to an install with an SSH-key secret is rejected;
 - a Compose stack that publishes PostgreSQL and runs an unpinned image, with a
   real-looking password in its env example, is rejected;
+- an `app` service that would receive the SMTP password and signs in as the
+  database owner fails `SERVICE_SECRETS_SCOPED` and `SERVICE_DATABASE_ROLES`
+  (TD-015);
 - a plaintext database session whose role is a superuser and owns the database
-  fails the database posture check.
+  and its objects fails the database posture check.
 
 For a manual demonstration, open a pull request that intentionally breaks a
 type check, lint rule, test, migration checksum, or secret scan. The required
@@ -216,7 +227,7 @@ check turns red and the PR cannot merge while branch protection is enabled.
 | `pnpm ci:selftest` | Prove the gates reject failing inputs |
 | `pnpm ci:release-tag --tag <tag>` | Validate a release tag and find its changelog notes; a final tag also needs `--tags-at-commit "$(git tag --points-at <commit>)"` |
 | `pnpm ci:staging-smoke --url <https://host>` | Smoke-test a running install (below) |
-| `pnpm ci:db-posture` | Report a database connection's TLS use and role privileges (`DATABASE_URL`; `--allow-insecure-local` for `sslmode=disable`, e.g. an install's database over an SSH tunnel) |
+| `pnpm ci:db-posture` | Report a database connection's TLS use and role privileges (`DATABASE_URL`; `--allow-insecure-local` for `sslmode=disable`, e.g. an install's database over an SSH tunnel). Fails for a superuser or a role with `CREATEDB`, `CREATEROLE`, `REPLICATION` or `BYPASSRLS` (`DATABASE_ROLE_LEAST_PRIVILEGE`), the database owner (`DATABASE_ROLE_NOT_OWNER`), and a role that owns any table, schema, function or type (`DATABASE_ROLE_OWNS_NO_OBJECTS`, TD-015). On an install, `taxdesk doctor` runs the same role checks as the app (`APP_DATABASE_ROLE`). |
 | `pnpm ci:backup-verify` | Check an export manifest (`--manifest`, optional `--artifact`, `--max-age-hours`) |
 
 The operations commands (`pnpm ops:backup-export`, `ops:backup-decrypt`,

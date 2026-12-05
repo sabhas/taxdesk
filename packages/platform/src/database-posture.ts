@@ -19,6 +19,7 @@ export const DatabasePrivilegeRowSchema = z
     rolreplication: z.boolean(),
     rolbypassrls: z.boolean(),
     owns_database: z.boolean(),
+    owns_objects: z.boolean(),
   })
   .strict();
 
@@ -76,6 +77,15 @@ function check(id: string, passed: boolean, detail: string): CheckResult {
   return { id, passed, detail };
 }
 
+/**
+ * The role checks only (TD-015), for a connection inside an install's Compose
+ * network, where the database is reached without TLS by design: superuser and
+ * other elevated attributes, database ownership and object ownership.
+ */
+export function roleChecks(report: DatabasePostureReport): CheckResult[] {
+  return report.checks.filter((entry) => entry.id.startsWith('DATABASE_ROLE_'));
+}
+
 /** Evaluates a live database row against TLS and least-privilege requirements. */
 export function evaluateDatabasePosture(
   row: DatabasePrivilegeRow,
@@ -90,6 +100,7 @@ export function evaluateDatabasePosture(
     roleCanReplicate: row.rolreplication,
     roleBypassesRowLevelSecurity: row.rolbypassrls,
     roleOwnsDatabase: row.owns_database,
+    roleOwnsObjects: row.owns_objects,
   });
 
   const leastPrivilege =
@@ -128,6 +139,13 @@ export function evaluateDatabasePosture(
         ? 'The application role owns the database; use a separate owner role.'
         : 'The application role does not own the database.',
     ),
+    check(
+      'DATABASE_ROLE_OWNS_NO_OBJECTS',
+      !privileges.roleOwnsObjects,
+      privileges.roleOwnsObjects
+        ? 'The application role owns tables or other objects, so it could drop or disable their triggers.'
+        : 'The application role owns no table, schema or function.',
+    ),
   ];
 
   const failed = checks.filter((entry) => !entry.passed).map((entry) => entry.id);
@@ -155,7 +173,16 @@ async function readDatabasePrivilegeRow(
         r.rolcreaterole,
         r.rolreplication,
         r.rolbypassrls,
-        (d.datdba = r.oid) as owns_database
+        (d.datdba = r.oid) as owns_database,
+        (
+          exists (select 1 from pg_class c where c.relowner = r.oid)
+          or exists (
+            select 1 from pg_namespace n
+            where n.nspowner = r.oid and n.nspname not like 'pg\\_%' and n.nspname <> 'information_schema'
+          )
+          or exists (select 1 from pg_proc p where p.proowner = r.oid)
+          or exists (select 1 from pg_type t where t.typowner = r.oid)
+        ) as owns_objects
       from pg_roles r
       join pg_database d on d.datname = current_database()
       where r.rolname = current_user

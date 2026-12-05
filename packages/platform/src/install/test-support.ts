@@ -177,6 +177,8 @@ export const INSTALL_ENV: Record<string, string> = {
   TAXDESK_RELEASE_REPO: 'vendor/taxdesk',
   ACME_EMAIL: 'ops@vendor.example',
   POSTGRES_PASSWORD: 'c'.repeat(64),
+  APP_DATABASE_PASSWORD: 'd'.repeat(64),
+  BACKUP_DATABASE_PASSWORD: 'e'.repeat(64),
   MFA_ENCRYPTION_KEY: Buffer.alloc(32, 1).toString('base64url'),
   CLIENT_DATA_ENCRYPTION_KEY: Buffer.alloc(32, 2).toString('base64url'),
   CLIENT_IDENTIFIER_INDEX_KEY: Buffer.alloc(32, 3).toString('base64url'),

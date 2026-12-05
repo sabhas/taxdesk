@@ -142,7 +142,14 @@ app, never emailed.
 
 ## 10. After install
 
-- `sudo taxdesk doctor` shows no `FAIL`.
+- `sudo taxdesk doctor` shows no `FAIL`. Check in particular `APP_SECRETS` and
+  `APP_DATABASE_ROLE` (TD-015): the app holds no backup, SMTP, webhook or registry
+  secret and signs in as `taxdesk_app`, not as the owner. Do not let the firm store real
+  data until both read `OK`.
+- Copy `/opt/taxdesk/taxdesk.env` to the offline key store. It holds every key and all
+  three database passwords (`POSTGRES_PASSWORD`, `APP_DATABASE_PASSWORD`,
+  `BACKUP_DATABASE_PASSWORD`). Copy it again after any upgrade that says it added a
+  setting.
 - Add the fleet inventory row and the external uptime check for `https://<hostname>/health`.
 - Record the backup bucket, the key-store entry for the env file, and the date of the
   first restore rehearsal (within the first month, then quarterly;

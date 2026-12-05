@@ -4,6 +4,11 @@ import { access, mkdir, readFile, readdir, rm, statfs, writeFile } from 'node:fs
 import { basename } from 'node:path';
 import { connect as tlsConnect } from 'node:tls';
 import { pathToFileURL } from 'node:url';
+import {
+  collectDatabasePosture,
+  roleChecks,
+  type DatabasePostureReport,
+} from '../database-posture.js';
 import { createOpsDependencies, type OpsDependencies } from '../ops-cli.js';
 import { createAlertSender, type AlertSender } from './alerts.js';
 import {
@@ -18,7 +23,13 @@ import {
   type JobDependencies,
   type JobFileSystem,
 } from './backup-job.js';
-import { formatChecks, runChecks, type CheckDependencies } from './checks.js';
+import {
+  configurationCheck,
+  formatChecks,
+  runChecks,
+  type CheckDependencies,
+  type DoctorCheck,
+} from './checks.js';
 import { runService } from './service.js';
 import {
   buildSettings,
@@ -26,6 +37,7 @@ import {
   renderEnvFile,
   SECRET_NAMES,
   SETTINGS,
+  secretsWithheldFrom,
   validateSettings,
   type Env,
 } from './settings.js';
@@ -56,6 +68,8 @@ export interface InstallServices {
   readonly exists: (path: string) => Promise<boolean>;
   readonly sleep: (ms: number) => Promise<void>;
   readonly stopping: () => boolean;
+  /** Reads the role posture of a database connection (TD-015). */
+  readonly databasePosture: (connectionString: string) => Promise<DatabasePostureReport>;
 }
 
 export interface InstallCommand {
@@ -176,6 +190,71 @@ const doctor: InstallCommand = {
     } else {
       for (const line of formatChecks(checks)) deps.stdout(redact(line, deps.env));
     }
+    return checks.some((check) => check.status === 'fail') ? 1 : 0;
+  },
+};
+
+/**
+ * The app container's own checks (TD-015), run by `taxdesk doctor` in a
+ * one-off container of the `app` service so it sees exactly what the app
+ * sees: its settings are valid, it holds none of the secrets it must not
+ * have, and its DATABASE_URL signs in as a role that is not a superuser, does
+ * not own the database and owns no object.
+ */
+export async function appChecks(
+  env: Env,
+  svc: Pick<InstallServices, 'databasePosture'>,
+): Promise<DoctorCheck[]> {
+  const leaked = secretsWithheldFrom('app').filter((name) => (env[name]?.trim() ?? '') !== '');
+  const secretsCheck: DoctorCheck =
+    leaked.length === 0
+      ? {
+          id: 'APP_SECRETS',
+          status: 'ok',
+          detail: 'The app holds no backup, SMTP, registry or other service secret.',
+        }
+      : {
+          id: 'APP_SECRETS',
+          status: 'fail',
+          detail: `The app receives secrets it must not hold: ${leaked.join(', ')}.`,
+        };
+  let roleCheck: DoctorCheck;
+  const url = env['DATABASE_URL']?.trim() ?? '';
+  if (url === '') {
+    roleCheck = { id: 'APP_DATABASE_ROLE', status: 'fail', detail: 'DATABASE_URL is not set.' };
+  } else {
+    try {
+      const failed = roleChecks(await svc.databasePosture(url)).filter((entry) => !entry.passed);
+      roleCheck =
+        failed.length === 0
+          ? {
+              id: 'APP_DATABASE_ROLE',
+              status: 'ok',
+              detail:
+                'The app signs in as a role that is not a superuser, cannot create databases or roles, does not own the database and owns no object.',
+            }
+          : {
+              id: 'APP_DATABASE_ROLE',
+              status: 'fail',
+              detail: `${failed.map((entry) => entry.detail).join(' ')} Run: sudo taxdesk upgrade <version> (TD-015).`,
+            };
+    } catch {
+      roleCheck = {
+        id: 'APP_DATABASE_ROLE',
+        status: 'fail',
+        detail: 'The database did not answer the app role.',
+      };
+    }
+  }
+  return [configurationCheck(env, 'app', 'APP_CONFIGURATION'), secretsCheck, roleCheck];
+}
+
+const appCheck: InstallCommand = {
+  summary:
+    "Check the app container: its settings, that it holds no other service's secret, and its database role.",
+  run: async (_args, deps) => {
+    const checks = await appChecks(deps.env, services(deps));
+    for (const line of formatChecks(checks)) deps.stdout(redact(line, deps.env));
     return checks.some((check) => check.status === 'fail') ? 1 : 0;
   },
 };
@@ -304,6 +383,7 @@ export const COMMANDS: Readonly<Record<string, InstallCommand>> = {
   'render-env': renderEnv,
   'check-env': checkEnv,
   doctor,
+  'app-check': appCheck,
   backup,
   'backup-service': backupService,
   restore,
@@ -462,6 +542,12 @@ export function createInstallServices(env: Env): InstallServices {
         };
       }),
     stopping: () => stopping,
+    databasePosture: (connectionString) =>
+      collectDatabasePosture(connectionString, {
+        // Inside the install's Compose network the database is reached without
+        // TLS by design; only the role checks are reported.
+        allowInsecureLocal: true,
+      }),
   };
 }
 

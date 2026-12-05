@@ -23,6 +23,7 @@ import {
   WorkflowDefinitionSchema,
 } from '@taxdesk/shared';
 import { INCOME_TAX_CATEGORY_ID } from './in-memory-cases.js';
+import { applicationRoleConnectionString } from '../testing/database-roles.js';
 
 const connectionString =
   process.env['TAXDESK_API_TEST_DATABASE_URL'] ??
@@ -43,6 +44,8 @@ const PASSWORD = 'correct horse battery staple';
 
 describeWithDatabase('identity repositories against PostgreSQL', () => {
   let executor: SqlExecutor;
+  // Owner connection for fixtures that replay migration DDL (TD-015).
+  let ownerExecutor: SqlExecutor;
   let dependencies: AppDependencies;
   let clockNow: Date;
 
@@ -60,8 +63,14 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
     await migrations.close();
 
     clockNow = new Date('2026-01-01T00:00:00.000Z');
-    executor = createSqlExecutor(connectionString!, {
+    // TD-015: migrated as the owner above; the API runs as the application role.
+    const applicationConnectionString = await applicationRoleConnectionString(connectionString!);
+    ownerExecutor = createSqlExecutor(connectionString!, {
       requireTls: !/[?&]sslmode=disable/u.test(connectionString!),
+      maxConnections: 1,
+    });
+    executor = createSqlExecutor(applicationConnectionString, {
+      requireTls: !/[?&]sslmode=disable/u.test(applicationConnectionString),
     });
     dependencies = buildDependencies({
       executor,
@@ -87,6 +96,7 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
 
   afterAll(async () => {
     await executor.close();
+    await ownerExecutor.close();
   });
 
   it('bootstraps, stores hashed credentials, and validates a session', async () => {
@@ -660,7 +670,7 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         const company = await newClient('company');
         const rolledBack = new Error('roll back');
         await expect(
-          executor.transaction(async (transaction) => {
+          ownerExecutor.transaction(async (transaction) => {
             // Recreate the pre-0015 state inside a transaction that is rolled back.
             await transaction.query(
               'ALTER TABLE clients DROP CONSTRAINT clients_client_type_check',
@@ -904,7 +914,7 @@ describeWithDatabase('identity repositories against PostgreSQL', () => {
         const archivedBefore = await newIndividual('2025-05-01');
         const rolledBack = new Error('roll back');
         await expect(
-          executor.transaction(async (transaction) => {
+          ownerExecutor.transaction(async (transaction) => {
             // Recreate the pre-0019 state, then run the migration itself.
             await transaction.query(
               `ALTER TABLE clients DROP COLUMN onboarded_on, DROP COLUMN onboarding_remarks,

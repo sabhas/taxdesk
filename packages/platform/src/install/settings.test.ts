@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import {
   SECRET_NAMES,
   SETTINGS,
@@ -9,6 +10,8 @@ import {
   parseEnvFile,
   redact,
   renderEnvFile,
+  secretsWithheldFrom,
+  settingsFor,
   validateSettings,
   validateServiceUrl,
 } from './settings.js';
@@ -34,23 +37,27 @@ const ANSWERS: Record<string, string> = {
 };
 
 describe('install settings', () => {
-  it('generates every encryption key and the database password', () => {
+  it('generates every encryption key and the database passwords', () => {
     const settings = buildSettings(ANSWERS);
     const generated = SETTINGS.filter((spec) => spec.generate !== undefined).map(
       (spec) => spec.name,
     );
     expect(generated).toEqual([
       'POSTGRES_PASSWORD',
+      'APP_DATABASE_PASSWORD',
+      'BACKUP_DATABASE_PASSWORD',
       'MFA_ENCRYPTION_KEY',
       'CLIENT_DATA_ENCRYPTION_KEY',
       'CLIENT_IDENTIFIER_INDEX_KEY',
       'STORAGE_TOKEN_ENCRYPTION_KEY',
       'BACKUP_ENCRYPTION_KEY',
     ]);
-    for (const name of generated.slice(1)) {
+    for (const name of generated.slice(3)) {
       expect(Buffer.from(settings[name] ?? '', 'base64url')).toHaveLength(32);
     }
-    expect(settings['POSTGRES_PASSWORD']).toMatch(/^[0-9a-f]{64}$/u);
+    for (const name of generated.slice(0, 3)) {
+      expect(settings[name]).toMatch(/^[0-9a-f]{64}$/u);
+    }
     expect(new Set(generated.map((name) => settings[name])).size).toBe(generated.length);
     expect(validateSettings(settings)).toEqual([]);
   });
@@ -114,6 +121,8 @@ describe('install settings', () => {
       expect.arrayContaining([
         'TAXDESK_REGISTRY_TOKEN',
         'POSTGRES_PASSWORD',
+        'APP_DATABASE_PASSWORD',
+        'BACKUP_DATABASE_PASSWORD',
         'TURNSTILE_SECRET_KEY',
         'ONEDRIVE_CLIENT_SECRET',
         'BACKUP_S3_SECRET_ACCESS_KEY',
@@ -122,6 +131,91 @@ describe('install settings', () => {
         'BACKUP_ENCRYPTION_KEY',
       ]),
     );
+  });
+
+  it('gives each container only its own settings (TD-015)', () => {
+    expect(
+      SETTINGS.filter((spec) => spec.receivedBy.includes('app')).map((spec) => spec.name),
+    ).toEqual([
+      'ENVIRONMENT',
+      'APP_DATABASE_PASSWORD',
+      'MFA_ENCRYPTION_KEY',
+      'CLIENT_DATA_ENCRYPTION_KEY',
+      'CLIENT_IDENTIFIER_INDEX_KEY',
+      'STORAGE_TOKEN_ENCRYPTION_KEY',
+      'TURNSTILE_SITE_KEY',
+      'TURNSTILE_SECRET_KEY',
+      'ONEDRIVE_CLIENT_ID',
+      'ONEDRIVE_CLIENT_SECRET',
+      'ONEDRIVE_AUTHORITY',
+      'DOCUMENT_MAX_UPLOAD_BYTES',
+      'APP_ORIGIN',
+      'DATABASE_POOL_MAX',
+    ]);
+    expect(secretsWithheldFrom('app')).toEqual([
+      'TAXDESK_REGISTRY_TOKEN',
+      'POSTGRES_PASSWORD',
+      'BACKUP_DATABASE_PASSWORD',
+      'BACKUP_ENCRYPTION_KEY',
+      'BACKUP_S3_SECRET_ACCESS_KEY',
+      'SMTP_PASSWORD',
+      'ALERT_WEBHOOK_URL',
+    ]);
+    expect(secretsWithheldFrom('backup')).toEqual([
+      'TAXDESK_REGISTRY_TOKEN',
+      'POSTGRES_PASSWORD',
+      'APP_DATABASE_PASSWORD',
+      'MFA_ENCRYPTION_KEY',
+      'CLIENT_DATA_ENCRYPTION_KEY',
+      'CLIENT_IDENTIFIER_INDEX_KEY',
+      'STORAGE_TOKEN_ENCRYPTION_KEY',
+      'TURNSTILE_SECRET_KEY',
+      'ONEDRIVE_CLIENT_SECRET',
+    ]);
+  });
+
+  it('validates only the settings a container receives', () => {
+    const settings = buildSettings(ANSWERS);
+    const appOnly = Object.fromEntries(
+      settingsFor('app').map((spec) => [spec.name, settings[spec.name]]),
+    );
+    expect(validateSettings(appOnly, 'app')).toEqual([]);
+    // The same values fail the full check: the backup settings are missing.
+    expect(validateSettings(appOnly).map((problem) => problem.name)).toContain('BACKUP_S3_BUCKET');
+    expect(
+      validateSettings({ ...appOnly, MFA_ENCRYPTION_KEY: 'short' }, 'app').map((p) => p.name),
+    ).toEqual(['MFA_ENCRYPTION_KEY']);
+  });
+
+  it('passes the check each container runs, given exactly what compose.yml hands it', () => {
+    // TD-015 regression: a container sees only its compose environment, and its
+    // database password only inside DATABASE_URL.
+    const compose = parse(
+      readFileSync(new URL('../../../../deploy/compose.yml', import.meta.url), 'utf8'),
+      { merge: true },
+    ) as { services: Record<string, { environment: Record<string, string> }> };
+    const settings = buildSettings({
+      ...ANSWERS,
+      ALERT_WEBHOOK_URL: 'https://hooks.example.com/x',
+    });
+    for (const consumer of ['app', 'backup'] as const) {
+      const environment = compose.services[consumer]?.environment ?? {};
+      const containerEnv: Record<string, string> = {};
+      for (const [key, value] of Object.entries(environment)) {
+        const variable = /^\$\{([A-Z0-9_]+)[:}]/u.exec(value)?.[1];
+        containerEnv[key] = variable === undefined ? value : (settings[variable] ?? '');
+      }
+      expect(validateSettings(containerEnv, consumer), consumer).toEqual([]);
+      for (const spec of settingsFor(consumer)) {
+        if (spec.insideDatabaseUrl === true) {
+          expect(environment['DATABASE_URL'], spec.name).toContain(`\${${spec.name}:`);
+        } else {
+          expect(Object.keys(environment), `${consumer} receives ${spec.name}`).toContain(
+            spec.name,
+          );
+        }
+      }
+    }
   });
 
   it('redacts secret values, URL credentials and signatures', () => {

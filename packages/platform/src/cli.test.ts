@@ -17,6 +17,7 @@ function posture(): DatabasePostureReport {
     roleCanReplicate: false,
     roleBypassesRowLevelSecurity: false,
     roleOwnsDatabase: false,
+    roleOwnsObjects: false,
   };
   return { ok: true, checks: [], failed: [], privileges };
 }
@@ -125,6 +126,15 @@ describe('runCli', () => {
         '    image: ${TAXDESK_IMAGE:?required}',
         '    environment:',
         '      CLIENT_IP_HEADER: X-TaxDesk-Client-IP',
+        '      DATABASE_URL: postgres://taxdesk_app@postgres/taxdesk',
+        '    networks: [backend]',
+        '    read_only: true',
+        '    cap_drop: [ALL]',
+        "    security_opt: ['no-new-privileges:true']",
+        '  backup:',
+        '    image: ${TAXDESK_IMAGE:?required}',
+        '    environment:',
+        '      DATABASE_URL: postgres://taxdesk_backup@postgres/taxdesk',
         '    networks: [backend]',
         '    read_only: true',
         '    cap_drop: [ALL]',
