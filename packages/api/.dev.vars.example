@@ -1,20 +1,20 @@
-# Local-only values for `wrangler dev`.
+# Local-only values for the API server (`pnpm dev:api`).
 #
 # Copy this file to `.dev.vars` (which is git-ignored) and fill in local,
-# non-confidential values. Hyperdrive supplies the database connection during
-# development, so no database credential belongs here. Never place production
-# secrets or real client data in this file.
-
-# ENVIRONMENT and RELEASE_VERSION come from wrangler.toml `[vars]`.
+# non-confidential values. The server reads `.env`, `.env.local` and then this
+# file (later files win; your shell wins over all of them). Never place
+# production secrets or real client data in it.
 #
-# Hyperdrive local development: `wrangler dev` needs a local Postgres
-# connection string. The development binding in wrangler.toml defaults to
-# `postgres://taxdesk:taxdesk@localhost:5432/taxdesk_development`. To use a
-# different database (for example the managed development database), export:
-#   CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://...
-# An environment variable overrides `localConnectionString` without a file edit.
-# The simplest place is a git-ignored `.env` at the repo root (copy
-# `.env.example`); Wrangler auto-loads it before starting `pnpm dev:api`.
+# ENVIRONMENT, RELEASE_VERSION, PORT, APP_ORIGIN and APP_PUBLIC_URL default to
+# the local setup. The database comes from DATABASE_URL (root `.env`) and
+# defaults to `postgres://taxdesk:taxdesk@localhost:5432/taxdesk_development`,
+# the database `docker compose -f docker-compose.dev.yml up -d` starts.
+#
+# Keys (see docs/training/operators/local-setup.html, "Local secrets"):
+# MFA_ENCRYPTION_KEY=
+# CLIENT_DATA_ENCRYPTION_KEY=
+# CLIENT_IDENTIFIER_INDEX_KEY=
+# STORAGE_TOKEN_ENCRYPTION_KEY=
 #
 # Future provider credentials (for example OneDrive/Graph) are added here only
 # with non-production test values when the corresponding story lands.

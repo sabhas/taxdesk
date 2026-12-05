@@ -32,7 +32,7 @@
     "ops:restore-verify": "pnpm --filter @taxdesk/platform run ops restore-verify",
     "ops:sample-import": "pnpm --filter @taxdesk/platform run ops sample-import",
     "spike:onedrive": "pnpm --filter @taxdesk/onedrive-spike run spike",
-    "dev:api": "wrangler dev --config packages/api/wrangler.toml",
+    "dev:api": "pnpm --filter @taxdesk/api run dev",
     "dev:web": "pnpm --filter @taxdesk/web dev",
     "deploy:api:staging": "wrangler deploy --config packages/api/wrangler.toml --env staging",
     "deploy:api:production": "wrangler deploy --config packages/api/wrangler.toml --env production",
@@ -41,7 +41,7 @@
     "verify": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test && pnpm db:migrate:verify && pnpm ci:secrets && pnpm ci:workflows && pnpm ci:config-posture && pnpm ci:selftest && pnpm build",
     "auth:bootstrap": "pnpm --filter @taxdesk/api run auth:bootstrap",
     "auth:recover": "pnpm --filter @taxdesk/api run auth:recover",
-    "test:api-db": "pnpm --filter @taxdesk/api run test -- src/repositories/postgres.integration.test.ts src/repositories/postgres-documents.integration.test.ts src/repositories/postgres-billing.integration.test.ts src/repositories/postgres-reports.integration.test.ts src/repositories/postgres-imports.integration.test.ts"
+    "test:api-db": "pnpm --filter @taxdesk/api run test -- src/repositories/postgres.integration.test.ts src/repositories/postgres-documents.integration.test.ts src/repositories/postgres-billing.integration.test.ts src/repositories/postgres-reports.integration.test.ts src/repositories/postgres-imports.integration.test.ts src/node/server.integration.test.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.17.0",

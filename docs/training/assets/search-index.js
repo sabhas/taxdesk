@@ -56,7 +56,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "How TaxDesk fits together",
   "url": "operators/architecture.html",
   "track": "Operators",
-  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web /api/* /health packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0015 packages/platform ops:* packages/test-utils packages/onedrive-spike taxdesk-api wrangler dev taxdesk-api-staging taxdesk-api-production taxdesk-web-staging staging taxdesk-web-production main packages/api/.dev.vars wrangler secret put --env staging wrangler secret put --env production 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
+  "keywords": "Read this before setting up any environment. It explains the moving parts, so the setup steps on the next pages make sense. packages/web /api/* /health packages/api auth:bootstrap auth:recover packages/shared packages/database 0001 0015 packages/platform ops:* packages/test-utils packages/onedrive-spike pnpm dev:api taxdesk-api-staging taxdesk-api-production taxdesk-web-staging staging taxdesk-web-production main packages/api/.dev.vars wrangler secret put --env staging wrangler secret put --env production 412 Asia/Karachi docs/technical/architecture.md docs/technical/data-model.md docs/adr/",
   "sections": [
    [
     "one-firm",
@@ -140,7 +140,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Configuration and secrets",
   "url": "operators/configuration.html",
   "track": "Operators",
-  "keywords": "Every value TaxDesk reads, where it lives in each environment, and what happens if it is missing or changed. 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY auth:recover … disable-mfa CLIENT_DATA_ENCRYPTION_KEY CLIENT_IDENTIFIER_INDEX_KEY STORAGE_TOKEN_ENCRYPTION_KEY TURNSTILE_SECRET_KEY ONEDRIVE_CLIENT_SECRET openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' packages/api/wrangler.toml [vars] [env.staging.vars] [env.production.vars] ENVIRONMENT development staging production RELEASE_VERSION /health 0.0.0 APP_PUBLIC_URL <APP_PUBLIC_URL>/settings/storage/callback APP_ORIGIN TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID ONEDRIVE_AUTHORITY consumers DOCUMENT_MAX_UPLOAD_BYTES 262144000 HYPERDRIVE localConnectionString 2c20141d82af41759636c76e43c0da4c REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID API taxdesk-api taxdesk-api-staging taxdesk-api-production 5 19 * * * [env.staging.triggers] [env.production.triggers] wrangler deploy wrangler dev --test-scheduled /__scheduled?cron=5+19+*+*+* DATABASE_URL db:migrate* auth:bootstrap auth:recover ops:* ci:db-posture --database-url .env.local .env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE pnpm dev:api TAXDESK_MIGRATIONS_TEST_DATABASE_URL TAXDESK_AP",
+  "keywords": "Every value TaxDesk reads, where it lives in each environment, and what happens if it is missing or changed. 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY auth:recover … disable-mfa CLIENT_DATA_ENCRYPTION_KEY CLIENT_IDENTIFIER_INDEX_KEY STORAGE_TOKEN_ENCRYPTION_KEY TURNSTILE_SECRET_KEY ONEDRIVE_CLIENT_SECRET openssl rand -base64 32 | tr '+/' '-_' | tr -d '=' packages/api/wrangler.toml [vars] [env.staging.vars] [env.production.vars] pnpm dev:api APP_PUBLIC_URL ENVIRONMENT development staging production RELEASE_VERSION /health 0.0.0 <APP_PUBLIC_URL>/settings/storage/callback APP_ORIGIN TURNSTILE_SITE_KEY ONEDRIVE_CLIENT_ID ONEDRIVE_AUTHORITY consumers DOCUMENT_MAX_UPLOAD_BYTES 262144000 HYPERDRIVE localConnectionString 2c20141d82af41759636c76e43c0da4c REPLACE_WITH_PRODUCTION_HYPERDRIVE_ID API taxdesk-api taxdesk-api-staging taxdesk-api-production 5 19 * * * [env.staging.triggers] [env.production.triggers] wrangler deploy DATABASE_URL db:migrate* auth:bootstrap auth:recover ops:* ci:db-posture --database-url .env.local .env DATABASE_TLS DATABASE_POOL_MAX HOST PORT WEB_DIST_DIR CLIENT_IP_HEADER SHUTDOWN_TIMEOUT_MS node dist/server.js require disable 127.0.0.1 8787 X-Forwarded-For TAXDE",
   "sections": [
    [
     "worker-secrets",
@@ -180,7 +180,7 @@ window.TAXDESK_GUIDE_INDEX = [
   "title": "Local development setup",
   "url": "operators/local-setup.html",
   "track": "Operators",
-  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml development db:migrate auth:* ops:* DATABASE_URL CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 0014_service_categories 0015_client_types_and_aop_members business aop company 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets .wrangler/ _test pg_dump",
+  "keywords": "Run the full app on your own machine with a local PostgreSQL database and synthetic data. This is also the quickest training environment for staff. engines package.json pnpm@10.33.0 corepack enable brew install postgresql@17 createdb psql just just verify just doctor brew install just node_modules pnpm install --force just reinstall-force pnpm-lock.yaml docker compose -f docker-compose.dev.yml up -d localhost:5432 docker compose -f docker-compose.dev.yml down -v TAXDESK_DEV_DB_PORT TAXDESK_DEV_DB_PORT=55432 DATABASE_URL pnpm dev:api DATABASE_TLS=disable db:migrate auth:* ops:* cp .env.example .env .env .env.local --database-url sslmode=disable docs/technical/migrations.md 0014_service_categories 0015_client_types_and_aop_members business aop company 503 packages/api/.dev.vars MFA_ENCRYPTION_KEY STORAGE_TOKEN_ENCRYPTION_KEY ONEDRIVE_CLIENT_ID http://localhost:5173/settings/storage/callback .dev.vars pnpm auth:bootstrap Asia/Karachi firm.bootstrapped http://localhost:5173 pnpm verify pnpm typecheck pnpm lint pnpm test pnpm build pnpm format pnpm format:check pnpm ci:secrets .wrangler/ _test pg_dump",
   "sections": [
    [
     "prerequisites",
@@ -204,7 +204,7 @@ window.TAXDESK_GUIDE_INDEX = [
    ],
    [
     "secrets",
-    "6. Local Worker secrets"
+    "6. Local secrets"
    ],
    [
     "bootstrap",

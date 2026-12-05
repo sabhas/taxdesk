@@ -98,7 +98,13 @@
           <h2 id="worker-vars">API Worker variables (not secret)</h2>
           <p>
             Set in <code>packages/api/wrangler.toml</code> under <code>[vars]</code>,
-            <code>[env.staging.vars]</code>, or <code>[env.production.vars]</code>.
+            <code>[env.staging.vars]</code>, or <code>[env.production.vars]</code>. The Node.js
+            server (<code>pnpm dev:api</code>) reads the same names from its environment instead,
+            plus the server variables listed under
+            <a href="#cli-env">Command-line tool variables</a>. When
+            <code>APP_PUBLIC_URL</code> is an HTTPS address, the server treats requests that
+            arrive through the install's TLS proxy as HTTPS, so the origin check and
+            Strict-Transport-Security keep working.
           </p>
           <div class="table-wrap">
             <table>
@@ -202,8 +208,9 @@
             job runs daily at 00:05 Asia/Karachi. <code>wrangler deploy</code> registers it; there is
             nothing else to configure. Check it in the Cloudflare dashboard under the Worker's
             <strong>Triggers</strong>, and check runs on <span class="path">Firm settings</span>
-            (Monthly sales tax returns). Locally, start <code>wrangler dev --test-scheduled</code> and
-            open <code>/__scheduled?cron=5+19+*+*+*</code>.
+            (Monthly sales tax returns). Locally, the Node.js server (<code>pnpm dev:api</code>) runs the same job at 00:05
+            Asia/Karachi while it is running; to run it now, press
+            <span class="ui">Run now</span> on the same page.
           </p>
 
           <h2 id="cli-env">Command-line tool variables</h2>
@@ -226,8 +233,19 @@
                   </td>
                 </tr>
                 <tr>
-                  <td><code>CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE</code></td>
-                  <td>Overrides the local database for <code>pnpm dev:api</code></td>
+                  <td><code>DATABASE_URL</code>, <code>DATABASE_TLS</code>, <code>DATABASE_POOL_MAX</code>, <code>HOST</code>, <code>PORT</code>, <code>WEB_DIST_DIR</code>, <code>CLIENT_IP_HEADER</code>, <code>SHUTDOWN_TIMEOUT_MS</code></td>
+                  <td>
+                    The Node.js server (<code>pnpm dev:api</code>, <code>node dist/server.js</code>).
+                    <code>DATABASE_TLS</code> is <code>require</code> (default) or
+                    <code>disable</code>; <code>DATABASE_POOL_MAX</code> defaults to 10;
+                    <code>HOST</code>/<code>PORT</code> default to <code>127.0.0.1</code>/<code>8787</code>;
+                    <code>WEB_DIST_DIR</code> is the built web app and is required outside
+                    development; <code>CLIENT_IP_HEADER</code> names the one header the proxy sets to
+                    the caller's address (unset: the socket address is used, and
+                    <code>X-Forwarded-For</code> is always ignored);
+                    <code>SHUTDOWN_TIMEOUT_MS</code> (default 25000) is how long a stop request
+                    waits for requests in progress.
+                  </td>
                 </tr>
                 <tr>
                   <td><code>TAXDESK_MIGRATIONS_TEST_DATABASE_URL</code>, <code>TAXDESK_API_TEST_DATABASE_URL</code></td>

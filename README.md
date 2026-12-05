@@ -94,14 +94,15 @@ PostgreSQL database, Hyperdrive binding, Worker/Pages project, and secret set.
 See [`docs/technical/environments.md`](docs/technical/environments.md) for the
 environment matrix, deployment commands, and health verification.
 
-| Task                                       | Command                      |
-| ------------------------------------------ | ---------------------------- |
-| Run the API locally                        | `pnpm dev:api`               |
-| Run the web app locally                    | `pnpm dev:web`               |
-| Deploy the API to staging                  | `pnpm deploy:api:staging`    |
-| Deploy the API to production               | `pnpm deploy:api:production` |
-| Build and deploy the web app to staging    | `pnpm deploy:web:staging`    |
-| Build and deploy the web app to production | `pnpm deploy:web:production` |
+| Task                                       | Command                                          |
+| ------------------------------------------ | ------------------------------------------------ |
+| Start local PostgreSQL 17 (Docker)         | `docker compose -f docker-compose.dev.yml up -d` |
+| Run the API locally (Node.js, port 8787)   | `pnpm dev:api`                                   |
+| Run the web app locally                    | `pnpm dev:web`                                   |
+| Deploy the API to staging                  | `pnpm deploy:api:staging`                        |
+| Deploy the API to production               | `pnpm deploy:api:production`                     |
+| Build and deploy the web app to staging    | `pnpm deploy:web:staging`                        |
+| Build and deploy the web app to production | `pnpm deploy:web:production`                     |
 
 Deployment commands use the workspace-pinned `wrangler` binary (`pnpm exec
 wrangler`) so a release is never built by an unpinned download. They require

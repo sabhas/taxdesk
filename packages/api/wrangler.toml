@@ -24,6 +24,9 @@ RELEASE_VERSION = "0.0.0"
 # or a separate admin origin requires it.
 APP_ORIGIN = "http://localhost:5173"
 APP_PUBLIC_URL = "http://localhost:5173"
+# The one header Cloudflare sets to the caller's address. The login throttle
+# reads only this header and ignores every other forwarded-address header.
+CLIENT_IP_HEADER = "CF-Connecting-IP"
 # Public Turnstile site key. Set per environment when Turnstile is enabled.
 # TURNSTILE_SITE_KEY = "REPLACE_WITH_TURNSTILE_SITE_KEY"
 #
@@ -62,6 +65,7 @@ crons = ["5 19 * * *"]
 
 [env.staging.vars]
 ENVIRONMENT = "staging"
+CLIENT_IP_HEADER = "CF-Connecting-IP"
 RELEASE_VERSION = "0.1.0-td004"
 APP_PUBLIC_URL = "https://staging.taxdesk-web-staging.pages.dev"
 TURNSTILE_SITE_KEY= "0x4AAAAAAGDIXG7R9lJd2iGg"
@@ -79,6 +83,7 @@ crons = ["5 19 * * *"]
 
 [env.production.vars]
 ENVIRONMENT = "production"
+CLIENT_IP_HEADER = "CF-Connecting-IP"
 RELEASE_VERSION = "0.0.0"
 
 [[env.production.hyperdrive]]

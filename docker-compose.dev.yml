@@ -1,0 +1,27 @@
+# Local PostgreSQL 17 for development (ADR 0018). Same major version as the
+# install stack and CI. Disposable: `docker compose -f docker-compose.dev.yml
+# down -v` deletes the data. Never put real client data in it.
+#
+#   docker compose -f docker-compose.dev.yml up -d
+#   pnpm db:migrate
+#   pnpm dev:api
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: taxdesk
+      POSTGRES_PASSWORD: taxdesk
+      POSTGRES_DB: taxdesk_development
+    ports:
+      # Bound to localhost only. Set TAXDESK_DEV_DB_PORT if 5432 is taken.
+      - '127.0.0.1:${TAXDESK_DEV_DB_PORT:-5432}:5432'
+    volumes:
+      - taxdesk-dev-postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U taxdesk -d taxdesk_development']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  taxdesk-dev-postgres:

@@ -123,15 +123,15 @@ page or heading.
 
 **User story:** As an operator, I want the API and web app to run as one ordinary Node.js process so that TaxDesk runs on any server without Cloudflare.
 
-- [ ] Run the existing Hono app under `@hono/node-server`, reading configuration from `process.env` validated at startup; replace the Hyperdrive binding with `DATABASE_URL` and one shared postgres-js pool with TLS configurable per install.
-- [ ] Serve `/api/*`, `/health` and the built web app from the same origin, with client-side routes falling back to the app shell.
-- [ ] Serve the staff help at `/help/` only after the API confirms the session, with the same behavior the Pages Function has today (signed-out redirect, unpublished pages return no guide content).
-- [ ] Send every header from `packages/web/public/_headers` (content security policy, frame, content-type, referrer, permissions and opener policies) from Hono middleware, covered by tests.
-- [ ] Read the client IP only from the one header the configured proxy sets; ignore other forwarded-IP headers. Cover the login throttle with a forged-header test.
-- [ ] Run the daily sales tax return job (`runScheduledSalesTaxJob`, Epic 10) at 00:05 `Asia/Karachi` from an in-process timer in place of the Workers `scheduled()` handler and cron trigger, with the same behavior and tests, and a missed day repaired by the next run.
-- [ ] On `SIGTERM`, stop accepting requests, finish in-flight requests, and close the database pool.
+- [x] Run the existing Hono app under `@hono/node-server`, reading configuration from `process.env` validated at startup; replace the Hyperdrive binding with `DATABASE_URL` and one shared postgres-js pool with TLS configurable per install.
+- [x] Serve `/api/*`, `/health` and the built web app from the same origin, with client-side routes falling back to the app shell.
+- [x] Serve the staff help at `/help/` only after the API confirms the session, with the same behavior the Pages Function has today (signed-out redirect, unpublished pages return no guide content).
+- [x] Send every header from `packages/web/public/_headers` (content security policy, frame, content-type, referrer, permissions and opener policies) from Hono middleware, covered by tests.
+- [x] Read the client IP only from the one header the configured proxy sets; ignore other forwarded-IP headers. Cover the login throttle with a forged-header test.
+- [x] Run the daily sales tax return job (`runScheduledSalesTaxJob`, Epic 10) at 00:05 `Asia/Karachi` from an in-process timer in place of the Workers `scheduled()` handler and cron trigger, with the same behavior and tests, and a missed day repaired by the next run.
+- [x] On `SIGTERM`, stop accepting requests, finish in-flight requests, and close the database pool.
 - [ ] Replace `wrangler dev` with a Node dev server on port 8787 and add `docker-compose.dev.yml` for local PostgreSQL 17; the Vite proxy works unchanged.
-- [ ] `pnpm verify` and `pnpm test:api-db` pass against the Node entry point.
+- [x] `pnpm verify` and `pnpm test:api-db` pass against the Node entry point.
 
 ### TD-009 — Container image and install stack — 3 points
 

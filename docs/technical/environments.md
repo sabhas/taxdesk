@@ -78,43 +78,49 @@ in `[vars]`. They are the only configuration the health endpoint reads.
 
 ### Local development
 
-`wrangler dev` emulates Hyperdrive locally and therefore needs a local
-connection string, not just the Hyperdrive `id`. The development binding in
-`packages/api/wrangler.toml` sets a non-secret default:
+`pnpm dev:api` runs the API as an ordinary Node.js process (`tsx watch`, port 8787;
+ADR 0018). The same server runs installs: it serves `/api/*`, `/health`, the built web
+app and the staff help from one origin, and runs the daily sales tax job in process.
+Locally the Vite dev server serves the web app and proxies `/api` and `/health` to it.
 
-```toml
-[[hyperdrive]]
-binding = "HYPERDRIVE"
-id = "REPLACE_WITH_DEVELOPMENT_HYPERDRIVE_ID"
-localConnectionString = "postgres://taxdesk:taxdesk@localhost:5432/taxdesk_development"
-```
+Start PostgreSQL 17 with `docker compose -f docker-compose.dev.yml up -d` (database
+`taxdesk_development`, role and password `taxdesk`, bound to `127.0.0.1:5432`), or use
+any local PostgreSQL 17. The server reads, later files winning and the shell beating all
+three: the root `.env`, the root `.env.local`, and `packages/api/.dev.vars`. Unset
+values default to the local setup (`ENVIRONMENT=development`,
+`DATABASE_URL=postgres://taxdesk:taxdesk@localhost:5432/taxdesk_development`,
+`DATABASE_TLS=disable`, `PORT=8787`, `APP_ORIGIN` and `APP_PUBLIC_URL` of
+`http://localhost:5173`). Copy `.env.example` to `.env` to override them. Never commit a
+real connection string.
 
-Start a local Postgres and create `taxdesk_development`, or point at the
-managed development database by overriding the value. The environment variable
-takes precedence over `localConnectionString`, so no file edit is needed.
-Choose one of these:
+The server validates its environment at startup and exits with a message naming each
+invalid variable (never its value). Server variables:
 
-**Root `.env` file (recommended).** Wrangler auto-loads `.env` from the
-directory it is run in, which is the repo root for `pnpm dev:api`:
+| Variable | Meaning |
+| --- | --- |
+| `ENVIRONMENT`, `RELEASE_VERSION` | Required; reported by `/health` and `/api/v1/app-info`. |
+| `DATABASE_URL` | Required `postgres://` URL; one shared pool for the process. |
+| `DATABASE_TLS` | `require` (default) or `disable` (database on a private network only). |
+| `DATABASE_POOL_MAX` | Pool size, default 10. |
+| `HOST`, `PORT` | Listen address, default `127.0.0.1:8787`. |
+| `WEB_DIST_DIR` | The built web app (`packages/web/dist`); required outside development. |
+| `CLIENT_IP_HEADER` | The one header the trusted proxy sets to the caller's address, for login throttling. When unset the socket address is used. `X-Forwarded-For` and every other forwarded-address header are ignored. |
+| `SHUTDOWN_TIMEOUT_MS` | How long `SIGTERM` waits for in-flight requests, default 25000. |
 
-```dotenv
-CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://<app-role>:<password>@<dev-host>:5432/<dev-database>?sslmode=require
-```
+The other API variables (keys, Turnstile, OneDrive, `APP_PUBLIC_URL`, `APP_ORIGIN`) are
+unchanged. When `APP_PUBLIC_URL` is HTTPS, the server treats requests behind the
+TLS-terminating proxy as HTTPS for the origin check and HSTS. On `SIGTERM` or `SIGINT`
+the server stops accepting connections, finishes in-flight requests, stops the
+scheduler, and closes the pool. `pnpm --filter @taxdesk/api run build` writes
+`packages/api/dist/server.js`, run with `node dist/server.js`.
 
-Copy `.env.example` to `.env`; `.env` is git-ignored. `.env.local` is also
-loaded and takes precedence over `.env`.
+The server writes one structured JSON line per request to standard output
+(`http.request`: method, path without the query string, status, duration, and request
+ID) and logs startup, shutdown, and job failures the same way. It never logs bodies,
+cookies, or query strings.
 
-**Per-command shell variable:**
-
-```bash
-CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="postgres://<app-role>:<password>@<dev-host>:5432/<dev-database>?sslmode=require" \
-  pnpm dev:api
-```
-
-The health endpoint does not touch the database, so `wrangler dev` starts even
-if no local Postgres is running; a database-backed request fails until one is.
-`localConnectionString` is ignored during `wrangler deploy`, and staging and
-production bindings do not set it. Never commit the real connection string.
+The health endpoint does not touch the database, so the server starts even if no
+database is running; a database-backed request fails until one is.
 
 Create the development database and apply the forward-only migrations before
 database-backed requests work:
@@ -214,8 +220,7 @@ variables, the posture evidence contract, and the rollback procedure.
 ### API Worker
 
 ```bash
-# Local development against the development Hyperdrive/database.
-pnpm exec wrangler dev --config packages/api/wrangler.toml
+# Local development: see "Local development" above (`pnpm dev:api`).
 
 # Staging then production. Apply migrations before each deploy (see
 # migrations.md) and confirm the target is current.
@@ -242,12 +247,10 @@ and `[env.production]`. Cron times are UTC, so it runs daily at 00:05
 `Asia/Karachi`. Each run opens any missing monthly sales tax return case for the
 current period and records itself in `sales_tax_job_runs`; a missed or failed run
 is repaired by the next day's run. `wrangler deploy` registers the trigger with the
-Worker, so no extra step is needed. To run it locally:
-
-```bash
-pnpm exec wrangler dev --config packages/api/wrangler.toml --test-scheduled
-curl "http://localhost:8787/__scheduled?cron=5+19+*+*+*"
-```
+Worker, so no extra step is needed. The Node.js server (ADR 0018) runs the same job from
+an in-process timer at 00:05 `Asia/Karachi`, so locally it runs while `pnpm dev:api` is
+running; a day missed while the process was down is repaired by the next run. To run it
+now, press **Run now** on Firm settings.
 
 Check runs on the Firm settings page (Monthly sales tax returns) or in the
 `sales_tax_job_run` audit events. The page warns when no run has succeeded for 48

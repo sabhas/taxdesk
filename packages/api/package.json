@@ -13,7 +13,10 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "build": "esbuild src/index.ts --bundle --format=esm --platform=node --outfile=dist/index.js",
+    "build": "esbuild src/index.ts --bundle --format=esm --platform=node --outfile=dist/index.js && pnpm run build:server",
+    "build:server": "esbuild src/node/main.ts --bundle --format=esm --platform=node --target=node22 --outfile=dist/server.js --banner:js=\"import { createRequire as __createRequire } from 'node:module'; const require = __createRequire(import.meta.url);\"",
+    "dev": "tsx watch --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local --env-file-if-exists=.dev.vars src/node/dev.ts",
+    "start": "node dist/server.js",
     "test": "vitest run",
     "build:cli": "esbuild src/cli/bootstrap.ts src/cli/recover.ts --bundle --platform=node --format=esm --target=node22 --outdir=dist/cli",
     "auth:bootstrap": "pnpm run build:cli && node --env-file-if-exists=../../.env --env-file-if-exists=../../.env.local dist/cli/bootstrap.js",
@@ -21,6 +24,7 @@
     "test:db": "vitest run src/repositories/postgres.integration.test.ts"
   },
   "dependencies": {
+    "@hono/node-server": "^2.1.11",
     "@taxdesk/database": "workspace:*",
     "@taxdesk/shared": "workspace:*",
     "hono": "^4.13.18",
@@ -32,6 +36,7 @@
     "@cloudflare/workers-types": "^4.20241224.0",
     "@types/node": "^22.10.2",
     "esbuild": "^0.25.12",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.2",
     "vitest": "^4.1.12"
   }

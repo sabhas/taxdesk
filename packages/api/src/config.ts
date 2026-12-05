@@ -24,6 +24,14 @@ export interface ApiBindings {
   TURNSTILE_SITE_KEY?: string;
   APP_ORIGIN?: string;
   APP_PUBLIC_URL?: string;
+  /**
+   * The one request header the trusted proxy sets to the caller's address
+   * (for example `X-Client-IP`, or `CF-Connecting-IP` on Cloudflare). When
+   * unset, the Node server uses the socket address.
+   */
+  CLIENT_IP_HEADER?: string;
+  /** The TCP peer address, supplied by the Node server per request. */
+  REMOTE_ADDRESS?: string;
   [key: string]: unknown;
 }
 

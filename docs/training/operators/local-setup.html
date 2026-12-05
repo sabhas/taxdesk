@@ -28,7 +28,7 @@
               <li><a href="#database">Create the database</a></li>
               <li><a href="#env">Database connection files</a></li>
               <li><a href="#migrate">Apply migrations</a></li>
-              <li><a href="#secrets">Local Worker secrets</a></li>
+              <li><a href="#secrets">Local secrets</a></li>
               <li><a href="#bootstrap">Create the first administrator</a></li>
               <li><a href="#run">Start the app</a></li>
               <li><a href="#first-login">First sign-in</a></li>
@@ -111,7 +111,7 @@ pnpm install --frozen-lockfile</code></pre>
 
           <h2 id="database">3. Create the local database</h2>
           <p>
-            The development Worker connects to
+            The local API server connects to
             <code>postgres://taxdesk:taxdesk@localhost:5432/taxdesk_development</code> by default.
             The easiest path is to create exactly that role and database:
           </p>
@@ -122,14 +122,22 @@ brew services start postgresql@17
 createuser --pwprompt taxdesk
 createdb --owner taxdesk taxdesk_development</code></pre>
           <p>
-            Any PostgreSQL works, including Docker or a managed development database. If you use
+            Any PostgreSQL 17 works. To use Docker instead of installing PostgreSQL, run
+            <code>docker compose -f docker-compose.dev.yml up -d</code>: it starts PostgreSQL 17
+            on <code>localhost:5432</code> with the same role, password, and database as above
+            (<code>docker compose -f docker-compose.dev.yml down -v</code> deletes it). If port 5432 is
+            already in use, set <code>TAXDESK_DEV_DB_PORT</code> (for example
+            <code>TAXDESK_DEV_DB_PORT=55432</code>) and put that port in your
+            <code>DATABASE_URL</code>. If you use
             different credentials, set them in the next step.
           </p>
           <div class="callout tip">
             <strong>TLS only applies outside development</strong>
             <p>
-              In the <code>development</code> environment the Worker connects without TLS, so a
-              plain local Postgres works. Staging and production always require TLS.
+              <code>pnpm dev:api</code> sets <code>DATABASE_TLS=disable</code> for you, so a plain
+              local Postgres works. The server itself requires TLS unless
+              <code>DATABASE_TLS=disable</code> is set, and the Compose stack of an install sets it
+              only because PostgreSQL is reachable only on the install's private network.
             </p>
           </div>
 
@@ -141,16 +149,14 @@ createdb --owner taxdesk taxdesk_development</code></pre>
               <code>auth:*</code>, <code>ops:*</code>) read <code>DATABASE_URL</code>.
             </li>
             <li>
-              <strong>The local API Worker</strong> reads its Hyperdrive binding. The binding
-              defaults to the URL above and can be overridden with
-              <code>CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE</code>.
+              <strong>The local API server</strong> (<code>pnpm dev:api</code>) reads
+              <code>DATABASE_URL</code> too. When it is not set, the server uses the URL above.
             </li>
           </ul>
           <pre><code>cp .env.example .env</code></pre>
           <p>Then uncomment and edit the values in <code>.env</code>:</p>
           <pre><code>DATABASE_URL=postgres://taxdesk:taxdesk@localhost:5432/taxdesk_development?sslmode=disable
-# Only needed if you are not using the default local database:
-# CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=postgres://&lt;user&gt;:&lt;password&gt;@&lt;host&gt;:5432/&lt;db&gt;</code></pre>
+</code></pre>
           <p>
             <code>.env</code> and <code>.env.local</code> are git-ignored, and
             <code>.env.local</code> wins over <code>.env</code>. A value in your shell, or
@@ -187,7 +193,7 @@ pnpm db:migrate:status    # every migration should show as applied</code></pre>
             </p>
           </div>
 
-          <h2 id="secrets">6. Local Worker secrets</h2>
+          <h2 id="secrets">6. Local secrets</h2>
           <p>
             Without these keys, the related features return <code>503</code> instead of running
             unprotected. Create <code>packages/api/.dev.vars</code> (git-ignored) from the
@@ -270,14 +276,21 @@ TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
 
           <h2 id="run">8. Start the API and the web app</h2>
           <p>Use two terminals:</p>
-          <pre><code># Terminal 1: API Worker on http://localhost:8787
+          <pre><code># Terminal 1: API server (Node.js) on http://localhost:8787, restarts when you change code
 pnpm dev:api
 
 # Terminal 2: web app on http://localhost:5173 (forwards /api and /health to 8787)
 pnpm dev:web</code></pre>
           <p>Check the API is up:</p>
           <pre><code>curl -s http://localhost:8787/health
-# {"environment":"development","releaseVersion":"0.0.0","requestId":"…"}</code></pre>
+# {"environment":"development","releaseVersion":"0.0.0-dev","requestId":"…"}</code></pre>
+          <p>
+            The server reads <code>.env</code>, <code>.env.local</code>, and
+            <code>packages/api/.dev.vars</code> (later files win, and your shell wins over all
+            three). It stops with a message naming the variable if a setting is invalid, and the
+            monthly sales tax job runs inside it every day at 00:05 Asia/Karachi while it is
+            running.
+          </p>
 
           <h2 id="first-login">9. First sign-in</h2>
           <ol class="steps">
